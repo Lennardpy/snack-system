@@ -4,6 +4,7 @@ import { ASSOCIATION_IDS, ASSOCIATION_LABEL, type AssociationId } from "./associ
 import { exportAssociation } from "./export-run";
 import { sendMonthlyExportEmail } from "./email";
 import { siteOrigin } from "./site";
+import { closeFinishedBorrels } from "./auto-close";
 
 // The automatic month-end export (Phase 7). Triggered on the 1st of the month at
 // 12:00 Amsterdam time (POST /api/cron/monthly-export, from a Railway cron job), it
@@ -11,6 +12,8 @@ import { siteOrigin } from "./site";
 // but limited to:
 //   • orders placed before the 1st 00:00, and
 //   • borrels that are CLOSED — a borrel still open waits for the next month.
+//     Borrels close by themselves 2 days after they ended (src/lib/auto-close.ts);
+//     that runs first here, so only a borrel of the last 2 days can still be open.
 // One run per month (MonthlyExportRun.period is unique). Afterwards each
 // association's treasurer gets a summary by email, with a copy to the operator.
 
@@ -84,6 +87,8 @@ export async function runMonthlyExport(now = new Date()) {
     }
     throw err;
   }
+
+  await closeFinishedBorrels(now, { force: true }).catch((err) => console.error("[monthly-export] auto-close failed", err));
 
   const outcomes: AssociationOutcome[] = [];
   for (const association of ASSOCIATION_IDS) {

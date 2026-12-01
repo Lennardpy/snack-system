@@ -197,6 +197,8 @@ export default function PppInvoicesPage() {
         </pre>
       )}
 
+      {stressSide && <UndoMonthly association="stress" refreshKey={checkKey} onDone={(m) => { setResult(m); setCheckKey((k) => k + 1); load(); }} />}
+      {dimensieSide && <UndoMonthly association="dimensie" refreshKey={checkKey} onDone={(m) => { setResult(m); setCheckKey((k) => k + 1); load(); }} />}
       <NeedsCheck refreshKey={checkKey} onResolved={load} />
       {dimensieSide && <SheetExports refreshKey={checkKey} />}
 
@@ -394,5 +396,90 @@ function SheetExports({ refreshKey }: { refreshKey: number }) {
         ))}
       </ul>
     </details>
+  );
+}
+
+interface UndoInfo {
+  period: string;
+  startedAt: string;
+  undoneAt: string | null;
+  orders: number;
+  sheets: string[];
+  specifications: { number: string; sent: boolean }[];
+  congressusInvoiceIds: number[];
+}
+
+const ASSOC_NAME = { stress: "Stress", dimensie: "Dimensie" } as const;
+
+// Undo the latest automatic month-end export for one association (e.g. when borrels
+// were still open): its orders go back to pending, to be billed by the next export.
+function UndoMonthly({
+  association,
+  refreshKey,
+  onDone,
+}: {
+  association: "stress" | "dimensie";
+  refreshKey: number;
+  onDone: (message: string) => void;
+}) {
+  const [info, setInfo] = useState<UndoInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    fetch(`/api/admin/invoices/undo-monthly?association=${association}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setInfo)
+      .catch(() => setInfo(null));
+  }, [association, refreshKey]);
+
+  // Only shown for a couple of weeks after the run.
+  const recent = info != null && Date.parse(info.startedAt) > Date.now() - 14 * 24 * 3600 * 1000; // eslint-disable-line react-hooks/purity
+  if (!info || !recent || info.undoneAt || info.orders === 0) return null;
+  const name = ASSOC_NAME[association];
+  const ids = info.congressusInvoiceIds;
+  const [y, m] = info.period.split("-").map(Number);
+  const month = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+
+  async function undo() {
+    const what =
+      association === "stress"
+        ? `${info!.orders} order(s) go back to pending. The ${ids.length} invoice(s) it created in Congressus are NOT deleted — delete those yourself.`
+        : `${info!.orders} order(s) go back to pending; sheet ${info!.sheets.join(", ")}${info!.specifications.length ? ` and specification ${info!.specifications.map((s) => s.number).join(", ")}` : ""} are removed.`;
+    if (!confirm(`Undo the automatic ${name} export of ${month}?\n\n${what}`)) return;
+    setBusy(true);
+    const res = await fetch("/api/admin/invoices/undo-monthly", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ association }),
+    });
+    const d = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+    setBusy(false);
+    if (!res.ok) return alert(d.error ?? "Could not undo.");
+    onDone(
+      `Undid the automatic ${name} export of ${month}: ${d.orders} order(s) are pending again.` +
+        (d.congressusInvoiceIds?.length ? `\nDelete these Congressus invoices: ${d.congressusInvoiceIds.map((i: number) => `#${i}`).join(", ")}` : "")
+    );
+  }
+
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-700/50 bg-amber-950/30 p-4 text-sm">
+      <div>
+        <p className="font-semibold text-amber-200">
+          Automatic {name} export · {month} · {info.orders} order(s)
+        </p>
+        <p className="text-amber-100/70">
+          {association === "stress"
+            ? `Created ${ids.length} Congressus invoice(s)${ids.length ? `: ${ids.map((i) => `#${i}`).join(", ")}` : ""}.`
+            : `Sheet ${info.sheets.join(", ")}${info.specifications.length ? ` · specification ${info.specifications.map((s) => s.number).join(", ")}` : ""}.`}{" "}
+          Undo puts these orders back to pending so the next export bills them again.
+        </p>
+      </div>
+      <button
+        onClick={undo}
+        disabled={busy || info.specifications.some((s) => s.sent)}
+        className="rounded-lg bg-amber-600 px-4 py-2 font-semibold text-white hover:bg-amber-500 disabled:opacity-40"
+      >
+        {busy ? "Undoing…" : "Undo this export"}
+      </button>
+    </div>
   );
 }

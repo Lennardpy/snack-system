@@ -1,3 +1,4 @@
+import { closeFinishedBorrels } from "@/lib/auto-close";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePpp } from "@/lib/auth";
@@ -13,6 +14,7 @@ import { externalSplitByActivity } from "@/lib/external-db";
 export async function GET() {
   const ctx = await requirePpp();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  await closeFinishedBorrels();
 
   const [activities, invoices, usage, sbzLists, external] = await Promise.all([
     // Its own borrels, plus (Dimensie) the joint ones — read-only, own members only.

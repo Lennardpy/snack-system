@@ -268,4 +268,15 @@ The month-end export (`src/lib/monthly-export.ts`). Without `force` it only acts
 the 1st at 12:xx Amsterdam time. Bills the previous month for both associations —
 orders before the 1st at **closed** borrels — at most once per month, then emails the
 summaries. Returns `{ period, label, outcomes: [{ association, ok, body, waiting }], emailed }`,
-or `{ skipped }`.
+or `{ skipped }`. First closes borrels that ended over 2 days ago
+(`src/lib/auto-close.ts`; also hourly from `src/instrumentation.ts` and when the
+admin activity list / dashboard loads).
+
+### `GET /api/admin/invoices/undo-monthly?association=stress|dimensie` · `POST { association }`
+Undo one association's part of the latest automatic export (`src/lib/export-undo.ts`),
+same permissions as the export button. The run is found by its time window. GET
+previews `{ period, startedAt, undoneAt, orders, sheets, specifications, congressusInvoiceIds }`;
+POST puts the run's orders back to CONFIRMED (Stress: clears their Congressus
+invoice id — the invoices in Congressus must be deleted by hand; Dimensie: deletes
+the export batch and the unsent specification) and records `undoneAt` on the run.
+409 when already undone or the specification was sent.

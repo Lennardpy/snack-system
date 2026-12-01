@@ -143,12 +143,22 @@ Two tabs: **Pending export** (confirmed, awaiting billing) and **Exported**
   system bills the previous month by itself: Stress's invoices in Congressus and
   Dimensie's export sheet (plus the specification for Stress). It takes only orders
   from before the 1st at **closed** borrels — a borrel that's still open waits for
-  the next month, so close borrels after they end. Afterwards the treasurers
+  the next month. Borrels **close by themselves 2 days after they ended** (checked
+  hourly, and right before the export), so only a borrel of the last two days can
+  still be waiting. Afterwards the treasurers
   (treasurer@stress.utwente.nl, treasurer@svdimensie.nl) get a summary by email,
   with lennard@stress.utwente.nl in copy: what was billed, anything that needs a
   check or failed, and which open borrels are waiting. It runs once per month; the
   export buttons still work any time (they bill everything pending). The dashboard
   shows the last automatic run.
+- **Undo the automatic export** — for two weeks after a run, the PPP invoices page
+  shows a box per association with **Undo this export** (e.g. when borrels were
+  still open and got left out). Stress: the run's orders go back to pending and the
+  box lists the Congressus invoice numbers it created — **delete those (concept)
+  invoices in Congressus yourself**; the system doesn't touch Congressus. Dimensie:
+  the export sheet and the specification for Stress it made are removed (not
+  possible once that specification is marked sent). Then press the export button to
+  bill everything again. The summary emails already sent are not recalled.
 - **Invoice PDF per member** — on a member's page (**Invoices**), each invoice can be
   downloaded as a PDF with the association's logo: per borrel (and kiosk day for
   Stress) what they had and paid. Use it when a member asks what their invoice is
