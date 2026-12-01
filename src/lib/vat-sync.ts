@@ -3,6 +3,7 @@ import {
   congressusConfig,
   fetchFolderProducts,
   fetchVatCategories,
+  getCongressusProduct,
   putCongressusProduct,
   vatFromCongressus,
   VAT_PERCENT,
@@ -44,10 +45,23 @@ export async function vatReport() {
   ]);
   const remote = new Map([...sssRemote, ...pppRemote].map((p) => [p.id, p]));
 
+  // The VAT from each product itself (GET /products/{id}) — the folder listing may
+  // not carry it. Five at a time.
+  const offerIds = [...sss, ...ppp].map((p) => p.congressusProductOfferId).filter((x): x is number => x != null);
+  const detail = new Map<number, Awaited<ReturnType<typeof getCongressusProduct>> | null>();
+  for (let i = 0; i < offerIds.length; i += 5) {
+    await Promise.all(
+      offerIds.slice(i, i + 5).map(async (id) => {
+        detail.set(id, await getCongressusProduct("stress", id).catch(() => null));
+      })
+    );
+  }
+
   const rows: VatRow[] = [];
   for (const [site, list] of [["sss", sss], ["ppp", ppp]] as const) {
     for (const p of list) {
-      const r = p.congressusProductOfferId != null ? remote.get(p.congressusProductOfferId) : undefined;
+      const id = p.congressusProductOfferId;
+      const r = id != null ? (detail.get(id) ?? remote.get(id)) : undefined;
       const pct = r ? (r.vat_category?.percentage ?? r.vat_percentage ?? null) : null;
       rows.push({
         site,
@@ -88,15 +102,20 @@ export async function vatFix() {
   );
   let fixed = 0;
   const errors: string[] = [];
-  for (const r of todo) {
-    const p = products.get(r.productId);
-    if (!p) continue;
-    try {
-      await putCongressusProduct("stress", r.offerId!, { name: p.name, price: p.price / 100, vat: p.vatCategory });
-      fixed++;
-    } catch (err) {
-      errors.push(`${r.name}: ${(err as Error).message}`);
-    }
+  // Five at a time (each update is checked afterwards, which can take a few seconds).
+  for (let i = 0; i < todo.length; i += 5) {
+    await Promise.all(
+      todo.slice(i, i + 5).map(async (r) => {
+        const p = products.get(r.productId);
+        if (!p) return;
+        try {
+          await putCongressusProduct("stress", r.offerId!, { name: p.name, price: p.price / 100, vat: p.vatCategory });
+          fixed++;
+        } catch (err) {
+          errors.push(`${r.name}: ${(err as Error).message}`);
+        }
+      })
+    );
   }
   return { fixed, failed: errors.length, errors };
 }

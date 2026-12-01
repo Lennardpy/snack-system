@@ -328,14 +328,11 @@ export async function putCongressusProduct(
   offerId: number,
   fields: { name: string; price: number; vat?: VatCategory }
 ): Promise<void> {
-  const getRes = await fetch(`${BASE}/products/${offerId}`, { headers: headers(association) });
-  if (!getRes.ok) {
-    throw new Error(`Congressus get product ${offerId} failed: ${getRes.status} ${await getRes.text()}`);
-  }
-  const current: { folder?: { id: number }; folder_id?: number; published?: boolean; is_archived?: boolean } = await getRes.json();
+  const current = await getCongressusProduct(association, offerId);
   const folderId = current.folder?.id ?? current.folder_id;
   if (folderId == null) throw new Error(`Congressus product ${offerId} has no folder`);
 
+  // Resend what we don't manage, so the replace doesn't clear it.
   const body: Record<string, unknown> = {
     folder_id: folderId,
     name: fields.name,
@@ -343,17 +340,59 @@ export async function putCongressusProduct(
     published: current.published ?? true,
     is_archived: current.is_archived ?? false,
   };
-  if (fields.vat !== undefined && CONFIG[association].vat) {
-    body.vat_category_id = await vatCategoryId(association, fields.vat);
-  }
+  if (current.description != null) body.description = current.description;
+  if (current.memo != null) body.memo = current.memo;
+  const setVat = fields.vat !== undefined && CONFIG[association].vat;
+  const wantedVatId = setVat ? await vatCategoryId(association, fields.vat!) : undefined;
+  if (setVat) body.vat_category_id = wantedVatId;
+
   const res = await fetch(`${BASE}/products/${offerId}`, {
     method: "PUT",
     headers: headers(association),
     body: JSON.stringify(body),
   });
+  const answer = await res.text();
   if (!res.ok) {
-    throw new Error(`Congressus update product ${offerId} failed: ${res.status} ${await res.text()}`);
+    throw new Error(`Congressus update product ${offerId} failed: ${res.status} ${answer}`);
   }
+  if (!setVat) return;
+
+  // Congressus answers 202 (accepted), so check the VAT actually changed — give it
+  // a few seconds — and say exactly what it shows if not.
+  let shown: number | null = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 1500));
+    const now = await getCongressusProduct(association, offerId);
+    shown = now.vat_category?.id ?? null;
+    if (shown === wantedVatId) return;
+  }
+  console.error(
+    `[congressus] product ${offerId}: PUT vat_category_id=${wantedVatId} → HTTP ${res.status}, still vat_category ${shown}. ` +
+      `Sent ${JSON.stringify(body)}; answer ${answer.slice(0, 500)}`
+  );
+  throw new Error(
+    `Congressus accepted the update (HTTP ${res.status}) but the product still has VAT category ${shown ?? "none"} ` +
+      `instead of ${wantedVatId ?? "none"}. Answer: ${answer.slice(0, 200) || "(empty)"}`
+  );
+}
+
+export interface CongressusProductDetail {
+  id: number;
+  name: string;
+  folder?: { id: number };
+  folder_id?: number;
+  published?: boolean;
+  is_archived?: boolean;
+  description?: string | null;
+  memo?: string | null;
+  vat_category?: { id: number; name: string; percentage: number } | null;
+  vat_percentage?: number | null;
+}
+
+export async function getCongressusProduct(association: AssociationId, offerId: number): Promise<CongressusProductDetail> {
+  const res = await fetch(`${BASE}/products/${offerId}`, { headers: headers(association), cache: "no-store" });
+  if (!res.ok) throw new Error(`Congressus get product ${offerId} failed: ${res.status} ${await res.text()}`);
+  return res.json();
 }
 
 // ── VAT (BTW) ─────────────────────────────────────────────────────────────────

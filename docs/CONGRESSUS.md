@@ -124,7 +124,13 @@ The bar subsystem syncs the same way, into its own folder.
   `src/lib/vat-sync.ts`) compares every product with Congressus and pushes our VAT
   where it differs — SSS/PPP is the source of truth. (Before this field existed,
   every VAT write shape returned 500 or "Unknown field".) Read shape:
-  `vat_category: { id, name, percentage }`.
+  `vat_category: { id, name, percentage }`. `PUT` answers **202**, so after a VAT
+  change the product is read back (a few tries over ~5 s); if Congressus still
+  shows the old category the admin gets "Congressus accepted the update (HTTP 202)
+  but the product still has VAT category …" with its answer, and the full request
+  is logged (`[congressus]`). The check reads each product with
+  `GET /products/{id}` (the folder listing may not carry VAT). The `PUT` resends
+  `description` and `memo`, so a replace doesn't clear them.
 - **Product update endpoint** is `PUT /v30/products/{id}` (and `DELETE`); `PATCH`
   returns 404. `{id}` is the **offer id** (object `id`), not the product entity id.
 - **One combined invoice** — `POST /api/admin/invoices/export` (from either

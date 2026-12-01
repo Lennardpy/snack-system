@@ -380,14 +380,15 @@ async function api(t, method, path, q, b, res) {
     if (method === "PUT") {
       if (hasVatField(b)) return send(res, 500, "Internal Server Error", "text/plain");
       if (badVatId(b)) return send(res, 400, { message: "vat_category_id: Not found" });
-      if ("vat_category_id" in b) p.vat_category = b.vat_category_id ? VAT[b.vat_category_id] : null;
+      // MOCK_VAT_IGNORED=1: accept vat_category_id but don't apply it.
+      if ("vat_category_id" in b && !process.env.MOCK_VAT_IGNORED) p.vat_category = b.vat_category_id ? VAT[b.vat_category_id] : null;
       Object.assign(p, {
         name: b.name ?? p.name,
         price: b.price ?? p.price,
         published: b.published ?? p.published,
         is_archived: b.is_archived ?? p.is_archived,
       });
-      return send(res, 200, p);
+      return send(res, 202, p); // the real API answers 202
     }
     if (method === "DELETE") {
       t.products = t.products.filter((x) => x !== p);
