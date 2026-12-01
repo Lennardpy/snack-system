@@ -33,7 +33,7 @@ export default async function PppAdminLayout({ children }: { children: React.Rea
   }
 
   return (
-    <div className="flex min-h-screen bg-gray-950 text-white">
+    <div className="flex min-h-screen flex-col bg-gray-950 text-white md:flex-row">
       <IdleLogout idleMs={ADMIN_IDLE_MS} loginPath="/ppp/login" />
       <SiteNav
         title="PPP Admin"

@@ -248,9 +248,9 @@ export default function AdminActivitiesPage() {
   }
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-2">
-        <h1 className="text-3xl font-bold">Activities</h1>
+        <h1 className="text-2xl font-bold sm:text-3xl">Activities</h1>
         <p className="text-gray-500">
           Borrels and events where drinks are sold. Close one to stop new orders; reopen any time.
         </p>
@@ -289,7 +289,7 @@ export default function AdminActivitiesPage() {
             <li key={a.id} className="rounded-xl border border-gray-800 bg-gray-900">
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
-                  <p className="flex items-center gap-2 font-semibold">
+                  <p className="flex flex-wrap items-center gap-2 font-semibold">
                     <span className="truncate">{a.name}</span>
                     <span
                       className={`rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -360,7 +360,7 @@ export default function AdminActivitiesPage() {
                     </p>
                   )}
                 </div>
-                <div className="flex flex-shrink-0 items-center gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <a
                     href={`/ppp/admin/activities/${a.id}`}
                     className="rounded-lg bg-amber-600/90 px-3 py-2 text-sm font-medium text-white hover:bg-amber-500"

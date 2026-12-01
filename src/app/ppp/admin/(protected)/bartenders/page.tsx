@@ -136,9 +136,9 @@ export default function BartendersPage() {
     : [{ label: null as string | null, items: bartenders }];
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-2">
-        <h1 className="text-3xl font-bold">Bartenders</h1>
+        <h1 className="text-2xl font-bold sm:text-3xl">Bartenders</h1>
         <p className="text-gray-500">
           Create a bartender by email — they get a (non-expiring) link to set their password.
           Link them to a member so they can also log in by scanning their card.

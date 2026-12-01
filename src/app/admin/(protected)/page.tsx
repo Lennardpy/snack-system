@@ -69,10 +69,10 @@ export default function DashboardPage() {
   const maxSpent = Math.max(1, ...(stats?.topSpenders.map((s) => s.spentCents) ?? [1]));
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">Dashboard</h1>
+          <h1 className="text-2xl font-bold sm:text-3xl">Dashboard</h1>
           {range === "since_export" ? (
             <p className="text-blue-300">
               Unbilled sales — money still to come.{" "}
@@ -84,12 +84,12 @@ export default function DashboardPage() {
             <p className="text-gray-500">Sales overview</p>
           )}
         </div>
-        <div className="flex rounded-xl bg-gray-800 p-1">
+        <div className="flex max-w-full overflow-x-auto rounded-xl bg-gray-800 p-1">
           {RANGES.map((r) => (
             <button
               key={r.key}
               onClick={() => setRange(r.key)}
-              className={`rounded-lg px-4 py-1.5 text-sm font-medium transition-colors ${
+              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors sm:px-4 ${
                 range === r.key ? "bg-blue-600 text-white" : "text-gray-300 hover:text-white"
               }`}
             >
@@ -226,7 +226,7 @@ function Kpi({ label, value, accent }: { label: string; value: string; accent?: 
   return (
     <div className={`rounded-2xl border p-5 ${accent ? "border-green-700/50 bg-green-900/20" : "border-gray-800 bg-gray-900"}`}>
       <p className="mb-1 text-sm text-gray-400">{label}</p>
-      <p className="text-3xl font-bold tabular-nums">{value}</p>
+      <p className="text-2xl font-bold sm:text-3xl tabular-nums">{value}</p>
     </div>
   );
 }

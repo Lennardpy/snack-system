@@ -121,15 +121,15 @@ export default function MemberDetailView({ site }: { site: "sss" | "ppp" }) {
     [data, filter]
   );
 
-  if (error) return <div className="p-8 text-red-400">{error}</div>;
-  if (!data) return <div className="p-8 text-gray-500">Loading…</div>;
+  if (error) return <div className="p-4 sm:p-6 lg:p-8 text-red-400">{error}</div>;
+  if (!data) return <div className="p-4 sm:p-6 lg:p-8 text-gray-500">Loading…</div>;
 
   const { member, sss, ppp } = data;
   const ownRoles = allRoles.filter((r) => !r.associationId || r.associationId === member.associationId);
   const openCents = sss.openCents + ppp.openCents;
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <a href={base} className="text-sm text-gray-400 hover:text-white">
         ← Members
       </a>
@@ -339,7 +339,7 @@ function Kpi({ label, value, sub, accent }: { label: string; value: string; sub?
   return (
     <div className={`rounded-2xl border p-5 ${accent ? "border-amber-700/50 bg-amber-900/20" : "border-gray-800 bg-gray-900"}`}>
       <p className="mb-1 text-sm text-gray-400">{label}</p>
-      <p className="text-3xl font-bold tabular-nums">{value}</p>
+      <p className="text-2xl font-bold sm:text-3xl tabular-nums">{value}</p>
       {sub && <p className="mt-1 text-xs text-gray-500">{sub}</p>}
     </div>
   );

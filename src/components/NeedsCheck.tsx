@@ -122,7 +122,7 @@ export default function NeedsCheck({
           const tooSoon = waitUntil != null && waitUntil.getTime() > Date.now();
           return (
             <li key={g.key} className="flex flex-wrap items-center gap-3 rounded-xl bg-gray-900/70 px-4 py-2.5">
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 basis-full sm:basis-0">
                 <span className="font-medium">{g.name}</span>
                 <span className="ml-2 text-sm text-gray-400">
                   {[

@@ -82,8 +82,8 @@ export default function SettlementsPage() {
   }
 
   return (
-    <div className="p-8">
-      <h1 className="text-3xl font-bold">{canManage ? "Specifications to Dimensie" : "Specifications from Stress"}</h1>
+    <div className="p-4 sm:p-6 lg:p-8">
+      <h1 className="text-2xl font-bold sm:text-3xl">{canManage ? "Specifications to Dimensie" : "Specifications from Stress"}</h1>
       <p className="mb-6 max-w-3xl text-gray-500">
         What Dimensie members drank at joint borrels (Stress hosts and pays the bar), at the drink price before
         Dimensie&apos;s own member discounts, incl. VAT; bartenders&apos; free drinks are Stress&apos;s. A specification is

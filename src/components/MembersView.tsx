@@ -176,10 +176,10 @@ export default function MembersView({ site }: { site: "sss" | "ppp" }) {
   const count = (a: AssociationId) => members.filter((m) => m.associationId === a).length;
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">Members</h1>
+          <h1 className="text-2xl font-bold sm:text-3xl">Members</h1>
           <p className="text-gray-500">{members.length} total</p>
         </div>
         <div className="flex items-center gap-2">

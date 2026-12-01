@@ -163,10 +163,10 @@ export default function PppInvoicesPage() {
   }, [invoices]);
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">PPP invoices</h1>
+          <h1 className="text-2xl font-bold sm:text-3xl">PPP invoices</h1>
           <p className="text-gray-500">Borrel drink orders · {invoices.length} {filter.toLowerCase()}</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -202,7 +202,7 @@ export default function PppInvoicesPage() {
       <NeedsCheck refreshKey={checkKey} onResolved={load} />
       {dimensieSide && <SheetExports refreshKey={checkKey} />}
 
-      <div className="mb-6 flex items-center gap-2">
+      <div className="mb-6 flex flex-wrap items-center gap-2">
         {(["CONFIRMED", "EXPORTED"] as const).map((s) => (
           <button
             key={s}

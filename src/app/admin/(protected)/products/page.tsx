@@ -192,7 +192,7 @@ export default function ProductsPage() {
   ];
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <h1 className="mb-1 text-3xl font-bold">Products</h1>
       <p className="mb-6 text-gray-500">{visible.length} active</p>
 
@@ -305,7 +305,7 @@ export default function ProductsPage() {
             )}
             <div className="space-y-2">
               {g.items.map((p) => (
-                <div key={p.id} className="flex items-center gap-4 rounded-2xl border border-gray-800 bg-gray-900 px-4 py-3">
+                <div key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-gray-800 bg-gray-900 px-4 py-3">
                   {/* Image thumbnail / upload */}
                   <button
                     onClick={() => fileInputRefs.current[p.id]?.click()}
@@ -336,7 +336,7 @@ export default function ProductsPage() {
                   />
 
                   {/* Name + stock */}
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-[9rem] flex-1">
                     <div className="flex items-center gap-2">
                       <p className="truncate font-medium">{p.name}</p>
                       {(() => {

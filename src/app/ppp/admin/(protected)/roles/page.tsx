@@ -103,9 +103,9 @@ export default function RolesPage() {
   }
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-2">
-        <h1 className="text-3xl font-bold">Member roles</h1>
+        <h1 className="text-2xl font-bold sm:text-3xl">Member roles</h1>
         <p className="text-gray-500">
           Roles grant a drink discount at the PPP bar. Highest discount wins when a member has several.
           100% = free. <span className="text-gray-400">Own drink only</span>: the discount applies to one drink per
@@ -191,7 +191,7 @@ export default function RolesPage() {
           {roles.map((r) => (
             <li
               key={r.id}
-              className="flex items-center justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900 px-4 py-3"
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-gray-800 bg-gray-900 px-4 py-3"
             >
               <div className="min-w-0">
                 <p className="font-semibold">
@@ -206,7 +206,7 @@ export default function RolesPage() {
                   {r._count.members} member{r._count.members === 1 ? "" : "s"}
                 </p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-1 text-sm text-gray-400">
                   <input
                     type="number"

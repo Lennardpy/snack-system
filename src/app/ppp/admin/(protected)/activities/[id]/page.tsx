@@ -286,18 +286,18 @@ export default function ActivityDetailPage() {
     if (res.ok) load();
   }
 
-  if (loading) return <div className="p-8 text-gray-500">Loading…</div>;
-  if (!activity) return <div className="p-8 text-gray-500">Activity not found.</div>;
+  if (loading) return <div className="p-4 sm:p-6 lg:p-8 text-gray-500">Loading…</div>;
+  if (!activity) return <div className="p-4 sm:p-6 lg:p-8 text-gray-500">Activity not found.</div>;
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <button onClick={() => router.push("/ppp/admin/activities")} className="mb-4 text-sm text-gray-500 hover:text-gray-300">
         ← All activities
       </button>
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <h1 className="text-3xl font-bold">{activity.name}</h1>
+          <h1 className="text-2xl font-bold sm:text-3xl">{activity.name}</h1>
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
               activity.status === "OPEN" ? "bg-green-500/15 text-green-400" : "bg-gray-700/40 text-gray-400"

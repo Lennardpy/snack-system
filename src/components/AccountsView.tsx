@@ -101,9 +101,9 @@ export default function AccountsView() {
   const select = "rounded-lg bg-gray-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-amber-500";
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-2">
-        <h1 className="text-3xl font-bold">Accounts</h1>
+        <h1 className="text-2xl font-bold sm:text-3xl">Accounts</h1>
         <p className="max-w-3xl text-gray-500">
           Admin logins. Each login can use the <span className="text-gray-300">SSS admin</span> (snack system,
           snacks.51vo.nl), the <span className="text-gray-300">PPP admin</span> (bar system, ppp.51vo.nl) or both —

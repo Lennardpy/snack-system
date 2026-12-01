@@ -83,12 +83,12 @@ export default function PppDashboardPage() {
   const maxRoleCost = Math.max(1, ...(stats?.roleCosts.map((r) => r.costCents) ?? [1]));
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <AssociationOverview />
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">PPP dashboard</h1>
+          <h1 className="text-2xl font-bold sm:text-3xl">PPP dashboard</h1>
           {range === "since_export" ? (
             <p className="text-amber-400/90">
               Unbilled bar orders — money still to come.{" "}
@@ -275,7 +275,7 @@ function Kpi({ label, value, accent, sub }: { label: string; value: string; acce
   return (
     <div className={`rounded-2xl border p-5 ${border}`}>
       <p className="mb-1 text-sm text-gray-400">{label}</p>
-      <p className="text-3xl font-bold tabular-nums">{value}</p>
+      <p className="text-2xl font-bold sm:text-3xl tabular-nums">{value}</p>
       {sub && <p className="mt-1 text-xs text-gray-500">{sub}</p>}
     </div>
   );

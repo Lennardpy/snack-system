@@ -104,7 +104,7 @@ export default function ExternalCardsPage() {
   }
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <h1 className="mb-1 text-3xl font-bold">External cards</h1>
       <p className="mb-6 max-w-3xl text-sm text-gray-500">
         Cards that aren&apos;t linked to a member — for external parties at a borrel. Drinks tapped on one go on that

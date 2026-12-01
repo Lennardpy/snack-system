@@ -173,7 +173,7 @@ export default function PppProductsPage() {
   const visible = products.filter((p) => showArchived || !p.archived);
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-2">
         <h1 className="flex items-center gap-3 text-3xl font-bold">
           Drinks

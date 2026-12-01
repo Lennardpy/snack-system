@@ -231,13 +231,13 @@ export default function SbzPricesPage() {
     load();
   }
 
-  if (loading) return <div className="p-8 text-gray-500">Loading…</div>;
+  if (loading) return <div className="p-4 sm:p-6 lg:p-8 text-gray-500">Loading…</div>;
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-2xl">
-          <h1 className="text-3xl font-bold">SBZ prices</h1>
+          <h1 className="text-2xl font-bold sm:text-3xl">SBZ prices</h1>
           <p className="text-gray-500">
             What we pay SBZ per drink — the cost of goods in each borrel&apos;s profit/loss. Each price list is valid
             from its date; a borrel is always costed with the list valid on its date, so new prices never change older
