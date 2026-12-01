@@ -32,26 +32,41 @@ export default function VatCheck() {
   const [message, setMessage] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
 
-  async function check() {
+  // keepMessage: after a fix, so its result (and errors) stay visible.
+  async function check(keepMessage = false) {
     setBusy(true);
-    setMessage(null);
-    const res = await fetch("/api/admin/congressus/vat", { cache: "no-store" });
+    if (!keepMessage) setMessage(null);
+    let res: Response;
+    try {
+      res = await fetch("/api/admin/congressus/vat", { cache: "no-store" });
+    } catch (err) {
+      setBusy(false);
+      return setMessage(`Check failed: ${(err as Error).message}`);
+    }
     const d = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
     setBusy(false);
-    if (!res.ok) return setMessage(d.error ?? "Check failed");
+    if (!res.ok) return setMessage((m) => [m, d.error ?? "Check failed"].filter(Boolean).join("\n"));
     setReport(d);
   }
 
   async function fix() {
     if (!confirm(`Set the BTW of ${differs.length} product(s) in Congressus to what SSS/PPP has?`)) return;
     setBusy(true);
-    const res = await fetch("/api/admin/congressus/vat", { method: "POST" });
+    let res: Response;
+    try {
+      res = await fetch("/api/admin/congressus/vat", { method: "POST" });
+    } catch (err) {
+      setBusy(false);
+      return setMessage(`Fix failed: ${(err as Error).message}`);
+    }
     const d = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
     setBusy(false);
     setMessage(
-      !res.ok ? d.error ?? "Fix failed" : `Updated ${d.fixed} product(s) in Congressus.${d.failed ? ` ${d.failed} failed:\n${d.errors.join("\n")}` : ""}`
+      !res.ok
+        ? `Fix failed: ${d.error ?? `HTTP ${res.status}`}`
+        : `Updated ${d.fixed} product(s) in Congressus.${d.failed ? ` ${d.failed} failed:\n${d.errors.join("\n")}` : ""}`
     );
-    await check();
+    await check(true);
   }
 
   const differs = report?.rows.filter((r) => r.status === "differs") ?? [];
@@ -70,7 +85,7 @@ export default function VatCheck() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={check} disabled={busy} className="rounded-lg bg-gray-800 px-3 py-1.5 font-medium hover:bg-gray-700 disabled:opacity-40">
+          <button onClick={() => check()} disabled={busy} className="rounded-lg bg-gray-800 px-3 py-1.5 font-medium hover:bg-gray-700 disabled:opacity-40">
             {busy ? "Working…" : report ? "Check again" : "Check BTW"}
           </button>
           {differs.length > 0 && (
