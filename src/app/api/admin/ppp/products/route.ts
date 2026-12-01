@@ -71,13 +71,16 @@ export async function POST(req: NextRequest) {
   // Congressus on its first export of them (src/lib/export-offers.ts).
   if (association !== "stress" || congressusConfig(association).pppFolderId == null) return NextResponse.json({ product });
   try {
-    const { offerId } = await createPppCongressusProduct(association, name, price / 100, vat);
+    const { offerId, vatError } = await createPppCongressusProduct(association, name, price / 100, vat);
     if (offerId !== null) {
       const updated = await prisma.pppProduct.update({
         where: { id: product.id },
         data: { congressusProductId: offerId, congressusProductOfferId: offerId },
       });
-      return NextResponse.json({ product: updated });
+      return NextResponse.json({
+        product: updated,
+        ...(vatError ? { warning: `Created in Congressus, but its VAT wasn't set: ${vatError}` } : {}),
+      });
     }
     return NextResponse.json({ product });
   } catch (err) {

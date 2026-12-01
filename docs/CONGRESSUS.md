@@ -111,14 +111,20 @@ The bar subsystem syncs the same way, into its own folder.
 - **PPP folder `8804`** (`webshop/ppp`) — created via `POST /v30/product-folders`,
   parallel to SSS. Hardcoded default in `createPppCongressusProduct()`, overridable
   with `CONGRESSUS_PPP_FOLDER_ID`. New drinks sync here and store their offer id.
-- **VAT is NOT sent** — the product API **cannot** set VAT. Every write shape was
-  probed against the live API: `vat_category: {name|percentage}` and
-  `vat_percentage` all return **HTTP 500**; `vat_category: {id}` is rejected
-  ("Unknown field"); scalars give "Invalid input type". So PPP products are created
-  without VAT (like all SSS products, which are unset). VAT is kept locally on
-  `PppProduct.vatCategory`; set it in the Congressus UI if required. (Read shape:
-  `vat_category: { id, name, percentage }`; org categories are VL = 9 %, VH = 21 %,
-  no 0 %.)
+- **VAT (BTW) is synced** (Stress only — Dimensie doesn't do VAT). The API now
+  has a write-only `vat_category_id` on products (an id from `GET /vat-categories`,
+  or `null` to clear). Our levels map by percentage: `LOW` → VL 9 %, `STANDARD` →
+  VH 21 %, `ZERO` → the 0 % category, or none (null) since Stress has none. A
+  product is created with the proven name/price `POST`, then its VAT is set with a
+  `PUT` (`putCongressusProduct()`); a failed VAT step is reported but keeps the new
+  offer id. Every later change of name, price or VAT on an SSS snack or a Stress
+  drink is sent the same way; a failure is shown to the admin ("Saved, but
+  Congressus wasn't updated"). **BTW in Congressus** (SSS products page and the
+  PPP drinks page, Stress side; `GET/POST /api/admin/congressus/vat`,
+  `src/lib/vat-sync.ts`) compares every product with Congressus and pushes our VAT
+  where it differs — SSS/PPP is the source of truth. (Before this field existed,
+  every VAT write shape returned 500 or "Unknown field".) Read shape:
+  `vat_category: { id, name, percentage }`.
 - **Product update endpoint** is `PUT /v30/products/{id}` (and `DELETE`); `PATCH`
   returns 404. `{id}` is the **offer id** (object `id`), not the product entity id.
 - **One combined invoice** — `POST /api/admin/invoices/export` (from either
@@ -157,5 +163,5 @@ as before.
 | `POST /sale-invoices` → **500** | `items` array omitted | always send `items` in the create call |
 | `GET /products/{id}` → **404** | endpoint not usable with these ids | read products from the folder listing |
 | `422 page_size` | `page_size > 100` | cap at 100 |
-| Product VAT won't set (**500**) | API can't write `vat_category` / `vat_percentage` | omit VAT; set it in the Congressus UI |
+| Product VAT write → **500** | `vat_category: {…}` / `vat_percentage` aren't writable | send `vat_category_id` (from `GET /vat-categories`) |
 | Product `PATCH` → **404** | products use `PUT`/`DELETE`, not `PATCH` | use `PUT /products/{offerId}` |

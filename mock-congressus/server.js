@@ -11,8 +11,8 @@
 // Member status, workflow and folder ids are the real ones (read once from both
 // Congressus instances); no real names or emails are stored here.
 //
-// Mimics the quirks we found in the real API (docs/CONGRESSUS.md): any VAT field
-// on a product write → 500; an invoice without items → 500; POST /products returns
+// Mimics the quirks we found in the real API (docs/CONGRESSUS.md): a product's VAT
+// is set with `vat_category_id` (an unknown id → 400); any other VAT field → 500; an invoice without items → 500; POST /products returns
 // the product ENTITY id, the offer id only shows in the folder listing;
 // POST /sale-invoices/{id}/items → 500.
 //
@@ -208,7 +208,9 @@ function page(rows, q) {
   };
 }
 
-const hasVatField = (b) => Object.keys(b).some((k) => k.startsWith("vat"));
+// VAT fields other than vat_category_id still crash, as they did on the real API.
+const hasVatField = (b) => Object.keys(b).some((k) => k.startsWith("vat") && k !== "vat_category_id");
+const badVatId = (b) => "vat_category_id" in b && b.vat_category_id !== null && !VAT[b.vat_category_id];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function invoiceTotals(inv) {
@@ -358,13 +360,15 @@ async function api(t, method, path, q, b, res) {
     const fid = q.get("folder_id");
     return send(res, 200, page(fid ? t.products.filter((p) => String(p.folder_id) === fid) : t.products, q));
   }
+  if (method === "GET" && path === "/vat-categories") return send(res, 200, page(Object.values(VAT), q));
   if (method === "POST" && path === "/products") {
     if (hasVatField(b)) return send(res, 500, "Internal Server Error", "text/plain");
+    if (badVatId(b)) return send(res, 400, { message: "vat_category_id: Not found" });
     if (!t.folders.some((f) => f.id === b.folder_id)) {
       if (!LENIENT) return send(res, 400, { message: "folder_id: Not found" });
       t.folders.push({ id: b.folder_id, name: `Folder ${b.folder_id}`, parent_id: null });
     }
-    const p = product(++nextOfferId, b.name, b.price, b.folder_id, null);
+    const p = product(++nextOfferId, b.name, b.price, b.folder_id, b.vat_category_id ?? null);
     t.products.push(p);
     // Quirk: the POST response carries the ENTITY id, not the offer id.
     return send(res, 201, { id: p.product_id, product_offer_id: p.product_id, name: p.name });
@@ -375,6 +379,8 @@ async function api(t, method, path, q, b, res) {
     if (method === "GET") return send(res, 200, p);
     if (method === "PUT") {
       if (hasVatField(b)) return send(res, 500, "Internal Server Error", "text/plain");
+      if (badVatId(b)) return send(res, 400, { message: "vat_category_id: Not found" });
+      if ("vat_category_id" in b) p.vat_category = b.vat_category_id ? VAT[b.vat_category_id] : null;
       Object.assign(p, {
         name: b.name ?? p.name,
         price: b.price ?? p.price,

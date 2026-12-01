@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSss } from "@/lib/auth";
-import { createCongressusProduct, updateCongressusProduct } from "@/lib/congressus";
+import { createCongressusProduct, updateCongressusProduct, type VatCategory } from "@/lib/congressus";
+
+const VAT: VatCategory[] = ["ZERO", "LOW", "STANDARD"];
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireSss();
@@ -18,32 +20,36 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     data.expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
   }
 
-  const product = await prisma.product.update({ where: { id }, data });
-
-  // If name or price changed, keep Congressus in sync
-  const nameChanged = data.name !== undefined && data.name !== existing.name;
-  const priceChanged = data.price !== undefined && data.price !== existing.price;
-
-  if (nameChanged || priceChanged) {
-    const newName = data.name ?? existing.name;
-    const newPriceCents = data.price ?? existing.price;
-
-    if (product.congressusProductOfferId) {
-      // Update existing Congressus product
-      updateCongressusProduct(product.congressusProductOfferId, newName, newPriceCents / 100)
-        .catch((err) => console.error(`Congressus update product ${product.congressusProductOfferId} failed:`, err));
-    } else {
-      // Product doesn't have a Congressus offer ID yet — create it now
-      createCongressusProduct(newName, newPriceCents / 100)
-        .then(({ offerId }) =>
-          prisma.product.update({
-            where: { id },
-            data: { congressusProductId: offerId, congressusProductOfferId: offerId },
-          })
-        )
-        .catch((err) => console.error("Congressus product create-on-update failed:", err));
-    }
+  if ("vatCategory" in data && !VAT.includes(data.vatCategory)) {
+    return NextResponse.json({ error: "Invalid vatCategory" }, { status: 400 });
   }
 
-  return NextResponse.json({ product });
+  const product = await prisma.product.update({ where: { id }, data });
+
+  // If the name, price or VAT changed, keep Congressus in sync.
+  const changed =
+    (data.name !== undefined && data.name !== existing.name) ||
+    (data.price !== undefined && data.price !== existing.price) ||
+    (data.vatCategory !== undefined && data.vatCategory !== existing.vatCategory);
+  if (!changed) return NextResponse.json({ product });
+
+  try {
+    if (product.congressusProductOfferId) {
+      await updateCongressusProduct(product.congressusProductOfferId, product.name, product.price / 100, product.vatCategory);
+      return NextResponse.json({ product });
+    }
+    // No Congressus product yet — create it now.
+    const { offerId, vatError } = await createCongressusProduct(product.name, product.price / 100, product.vatCategory);
+    const updated = await prisma.product.update({
+      where: { id },
+      data: { congressusProductId: offerId, congressusProductOfferId: offerId },
+    });
+    return NextResponse.json({
+      product: updated,
+      ...(vatError ? { warning: `Created in Congressus, but its VAT wasn't set: ${vatError}` } : {}),
+    });
+  } catch (err) {
+    console.error(`Congressus sync of product ${id} failed:`, err);
+    return NextResponse.json({ product, warning: `Saved, but Congressus wasn't updated: ${(err as Error).message}` });
+  }
 }

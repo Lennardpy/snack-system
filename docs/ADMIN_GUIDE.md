@@ -94,11 +94,19 @@ All figures count **confirmed and exported** purchases in the chosen period.
   first). Use the **‹ ›** arrows on a chip to reorder categories — the order sets
   both the section order and the filter-pill order in the kiosk shop. Categories
   appear as the section headers and the filter pills in the kiosk shop.
-- **Add product** — name, price (€), category, and optional stock (blank =
-  unlimited). Creating a product also creates a matching Congressus product so it
-  can appear on invoices. New products start as **Draft**.
+- **Add product** — name, price (€), category, **BTW** (9 % by default) and optional
+  stock (blank = unlimited). Creating a product also creates a matching Congressus
+  product, with that BTW, so it can appear on invoices. New products start as
+  **Draft**.
 - **Edit price** — click the price, type a new value, press Enter or **Save**.
   Price changes sync to Congressus.
+- **BTW** — the dropdown on each product row (0 % / 9 % / 21 %). A change is also
+  made on the product in Congressus (VL = 9 %, VH = 21 %; 0 % = no BTW category).
+  If Congressus can't be reached you get a message and the change is only saved
+  here — use **BTW in Congressus** to fix it later.
+- **BTW in Congressus** (also on the PPP Drinks page, Stress side) — **Check BTW**
+  compares every snack and Stress drink with its product in Congressus and lists
+  the ones that differ; **Fix N in Congressus** sets them to what SSS/PPP has.
 - **Edit stock** — click the stock line under the product name to set a count
   (blank = unlimited). When stock reaches **0** the product is shown greyed-out
   with an **Out of stock** label in the kiosk — but members can **still buy it**

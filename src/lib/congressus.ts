@@ -22,6 +22,8 @@ interface CongressusConfig {
   // Bills its members from an Excel sheet (with their IBAN/BIC from Congressus)
   // instead of Congressus sale invoices — Dimensie.
   billsFromSheet: boolean;
+  // Whether its products carry VAT (BTW) in Congressus — Stress yes, Dimensie no.
+  vat: boolean;
   // Where the student number lives: Dimensie keeps it in the member's username
   // ("1234567" or "s1234567"); otherwise a custom field (see studentNumberOf).
   studentNumberInUsername: boolean;
@@ -45,6 +47,7 @@ const CONFIG: Record<AssociationId, CongressusConfig> = {
     // "SSS purchases Mendix" — €0.01 per unit, quantity = total cents.
     fallbackOfferId: intEnv("CONGRESSUS_PRODUCT_OFFER_ID") ?? 118389,
     billsFromSheet: false,
+    vat: true,
     studentNumberInUsername: false,
   },
   dimensie: {
@@ -57,6 +60,7 @@ const CONFIG: Record<AssociationId, CongressusConfig> = {
     pppFolderId: intEnv("CONGRESSUS_PPP_FOLDER_ID_DIMENSIE"),
     fallbackOfferId: intEnv("CONGRESSUS_PRODUCT_OFFER_ID_DIMENSIE"),
     billsFromSheet: true,
+    vat: false,
     studentNumberInUsername: true,
   },
 };
@@ -263,8 +267,9 @@ export async function fetchSSSFolderProducts(): Promise<CongressusFolderProduct[
 // query the folder after creation to get the real offer ID.
 export async function createCongressusProduct(
   name: string,
-  priceEuros: number
-): Promise<{ offerId: number }> {
+  priceEuros: number,
+  vat: VatCategory = "LOW"
+): Promise<{ offerId: number; vatError?: string }> {
   const res = await fetch(`${BASE}/products`, {
     method: "POST",
     headers: headers("stress"),
@@ -296,53 +301,131 @@ export async function createCongressusProduct(
   const best = matches.reduce((a, b) =>
     a.product_offer_id > b.product_offer_id ? a : b
   );
-  return { offerId: best.product_offer_id };
+  // Then its VAT, with an update (the create stays the proven name/price call). A
+  // failure here doesn't undo the create — the offer id must still be saved.
+  return { offerId: best.product_offer_id, vatError: await trySetVat("stress", best.product_offer_id, name, priceEuros, vat) };
 }
 
-// Update a product's name and/or price in Congressus.
-// congressusOfferId is the product_offer_id stored locally.
-// The PATCH endpoint uses the underlying product_id, so we look that up via the folder.
+// Update a Stress product's name, price and VAT in Congressus (SSS snack or PPP
+// drink — the id is the product OFFER id stored locally).
 export async function updateCongressusProduct(
   congressusOfferId: number,
   name: string,
-  priceEuros: number
+  priceEuros: number,
+  vat: VatCategory
 ): Promise<void> {
-  // Products are updated with PUT /products/{id} — NOT PATCH (which returns 404),
-  // and {id} is the product OFFER id (the object's `id`), not the product entity
-  // id. (The old PATCH-on-product_id call silently failed, so edits never synced.)
-  //
-  // PUT replaces the resource, so we GET the current object and resend it with
-  // name/price changed to avoid dropping fields like folder/published. VAT is
-  // deliberately omitted — the API 500s on any vat_category write (see
-  // CONGRESSUS.md), and SSS products carry no VAT anyway.
-  const getRes = await fetch(`${BASE}/products/${congressusOfferId}`, { headers: headers("stress") });
-  if (!getRes.ok) {
-    throw new Error(
-      `Congressus get product ${congressusOfferId} failed: ${getRes.status} ${await getRes.text()}`
-    );
-  }
-  const current: {
-    folder?: { id: number };
-    published?: boolean;
-    is_archived?: boolean;
-  } = await getRes.json();
+  await putCongressusProduct("stress", congressusOfferId, { name, price: priceEuros, vat });
+}
 
-  const res = await fetch(`${BASE}/products/${congressusOfferId}`, {
+// Products are updated with PUT /products/{id} — NOT PATCH (which returns 404),
+// and {id} is the product OFFER id (the object's `id`), not the product entity
+// id. PUT replaces the resource, so we GET the current object and resend it with
+// our fields changed, keeping folder / published / archived as they are. VAT
+// (BTW) is set with `vat_category_id` (writable since the API added it; before
+// that every VAT write returned 500) — only for associations that do VAT.
+export async function putCongressusProduct(
+  association: AssociationId,
+  offerId: number,
+  fields: { name: string; price: number; vat?: VatCategory }
+): Promise<void> {
+  const getRes = await fetch(`${BASE}/products/${offerId}`, { headers: headers(association) });
+  if (!getRes.ok) {
+    throw new Error(`Congressus get product ${offerId} failed: ${getRes.status} ${await getRes.text()}`);
+  }
+  const current: { folder?: { id: number }; folder_id?: number; published?: boolean; is_archived?: boolean } = await getRes.json();
+  const folderId = current.folder?.id ?? current.folder_id;
+  if (folderId == null) throw new Error(`Congressus product ${offerId} has no folder`);
+
+  const body: Record<string, unknown> = {
+    folder_id: folderId,
+    name: fields.name,
+    price: fields.price,
+    published: current.published ?? true,
+    is_archived: current.is_archived ?? false,
+  };
+  if (fields.vat !== undefined && CONFIG[association].vat) {
+    body.vat_category_id = await vatCategoryId(association, fields.vat);
+  }
+  const res = await fetch(`${BASE}/products/${offerId}`, {
     method: "PUT",
-    headers: headers("stress"),
-    body: JSON.stringify({
-      folder_id: current.folder?.id ?? SSS_FOLDER_ID,
-      name,
-      price: priceEuros,
-      published: current.published ?? true,
-      is_archived: current.is_archived ?? false,
-    }),
+    headers: headers(association),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
-    throw new Error(
-      `Congressus update product ${congressusOfferId} failed: ${res.status} ${await res.text()}`
-    );
+    throw new Error(`Congressus update product ${offerId} failed: ${res.status} ${await res.text()}`);
   }
+}
+
+// ── VAT (BTW) ─────────────────────────────────────────────────────────────────
+//
+// Our three VAT levels map to the association's Congressus VAT categories by
+// percentage (GET /vat-categories; Stress: VL = 9 %, VH = 21 %). ZERO → the 0 %
+// category if there is one, otherwise no category (null clears it).
+
+export type VatCategory = "ZERO" | "LOW" | "STANDARD";
+export const VAT_PERCENT: Record<VatCategory, number> = { ZERO: 0, LOW: 9, STANDARD: 21 };
+
+export interface CongressusVatCategory {
+  id: number;
+  name: string;
+  percentage: number;
+}
+
+const vatCache = new Map<AssociationId, { at: number; list: CongressusVatCategory[] }>();
+
+export async function fetchVatCategories(association: AssociationId): Promise<CongressusVatCategory[]> {
+  const hit = vatCache.get(association);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.list;
+  const res = await fetch(`${BASE}/vat-categories?page_size=100`, { headers: headers(association) });
+  if (!res.ok) throw new Error(`Congressus VAT categories fetch failed: ${res.status} ${await res.text()}`);
+  const json: { data?: CongressusVatCategory[] } | CongressusVatCategory[] = await res.json();
+  const list = (Array.isArray(json) ? json : json.data ?? []).map((c) => ({ ...c, percentage: Number(c.percentage) }));
+  vatCache.set(association, { at: Date.now(), list });
+  return list;
+}
+
+// The Congressus VAT category id for one of our levels (null = none).
+export async function vatCategoryId(association: AssociationId, vat: VatCategory): Promise<number | null> {
+  const pct = VAT_PERCENT[vat];
+  const match = (await fetchVatCategories(association)).find((c) => c.percentage === pct);
+  if (match) return match.id;
+  if (pct === 0) return null;
+  throw new Error(`No ${pct}% VAT category in ${association}'s Congressus`);
+}
+
+// Our level for a Congressus product's VAT (null category / 0 % → ZERO; a
+// percentage we don't use → null, shown as a difference).
+export function vatFromCongressus(percentage: number | null | undefined): VatCategory | null {
+  const pct = percentage == null ? 0 : Number(percentage);
+  return (Object.keys(VAT_PERCENT) as VatCategory[]).find((k) => VAT_PERCENT[k] === pct) ?? null;
+}
+
+// Sets a just-created product's VAT; returns the error message instead of throwing.
+async function trySetVat(association: AssociationId, offerId: number, name: string, price: number, vat: VatCategory) {
+  try {
+    await putCongressusProduct(association, offerId, { name, price, vat });
+    return undefined;
+  } catch (err) {
+    console.error(`[congressus] setting VAT of product ${offerId} failed`, err);
+    return (err as Error).message;
+  }
+}
+
+// Every product in a Congressus folder (all pages), with its VAT.
+export interface CongressusProductWithVat extends CongressusFolderProduct {
+  vat_category?: { id: number; name: string; percentage: number } | null;
+  vat_percentage?: number | null;
+}
+export async function fetchFolderProducts(association: AssociationId, folderId: number): Promise<CongressusProductWithVat[]> {
+  const out: CongressusProductWithVat[] = [];
+  for (let page = 1; page <= 50; page++) {
+    const res = await fetch(`${BASE}/products?folder_id=${folderId}&page_size=100&page=${page}`, { headers: headers(association) });
+    if (!res.ok) throw new Error(`Congressus folder ${folderId} fetch failed: ${res.status} ${await res.text()}`);
+    const json: { data: CongressusProductWithVat[]; has_next?: boolean } = await res.json();
+    out.push(...json.data);
+    if (json.has_next === false || json.data.length < 100) break;
+  }
+  return out;
 }
 
 // ── PPP products (drinks) ─────────────────────────────────────────────────────
@@ -351,23 +434,15 @@ export async function updateCongressusProduct(
 // "PPP" (id 8804), created via the API parallel to SSS (5952). Each association
 // has its own folder (CongressusConfig.pppFolderId).
 
-export type VatCategory = "ZERO" | "LOW" | "STANDARD";
-
-// VAT is intentionally NOT pushed to Congressus. The Congressus product API
-// CANNOT set VAT — confirmed by exhaustively probing the live API (folder 8804):
-// every validly-typed `vat_category`/`vat_percentage` payload returns HTTP 500
-// (server crash); `vat_category.id` is rejected ("Unknown field") and scalars give
-// "Invalid input type". Sending VAT would 500 the create and prevent the product
-// from being made at all, so we omit it. VAT is kept on our side only
-// (PppProduct.vatCategory) and must be set per-product in the Congressus UI.
-//   LOW → VL (9%), STANDARD → VH (21%), ZERO → none.
+// Creates the drink in the association's PPP folder, then sets its VAT (Stress)
+// with a separate update — the create itself stays the proven name/price call.
 export async function createPppCongressusProduct(
   association: AssociationId,
   name: string,
   priceEuros: number,
-  _vatCategory: VatCategory = "LOW",
+  vat: VatCategory = "LOW",
   folderId: number | null = CONFIG[association].pppFolderId
-): Promise<{ offerId: number | null }> {
+): Promise<{ offerId: number | null; vatError?: string }> {
   if (folderId == null) throw new Error(`No PPP product folder configured in ${association}'s Congressus`);
   const res = await fetch(`${BASE}/products`, {
     method: "POST",
@@ -403,7 +478,10 @@ export async function createPppCongressusProduct(
   const best = matches.reduce((a, b) =>
     a.product_offer_id > b.product_offer_id ? a : b
   );
-  return { offerId: best.product_offer_id };
+  const vatError = CONFIG[association].vat
+    ? await trySetVat(association, best.product_offer_id, name, priceEuros, vat)
+    : undefined;
+  return { offerId: best.product_offer_id, vatError };
 }
 
 // Create a product folder at the top level of an association's Congressus (e.g.

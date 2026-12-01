@@ -1,5 +1,6 @@
 "use client";
 
+import VatCheck from "@/components/VatCheck";
 import { useEffect, useState } from "react";
 import { ASSOCIATION_IDS, ASSOCIATION_LABEL, type AssociationId } from "@/lib/associations";
 import { usePppMe } from "@/lib/usePppMe";
@@ -160,6 +161,8 @@ export default function PppProductsPage() {
     });
     setBusy(false);
     if (res.ok) {
+      const d = await res.json().catch(() => ({}));
+      if (d.warning) alert(d.warning);
       setName("");
       setPrice("");
       setSpecial("");
@@ -198,6 +201,13 @@ export default function PppProductsPage() {
           special price only percentage role discounts apply (fixed-cent discounts are skipped).
         </p>
       </div>
+
+      {/* BTW check against Stress's Congressus (Dimensie doesn't do VAT). */}
+      {listOf === "stress" && (
+        <div className="mt-6">
+          <VatCheck />
+        </div>
+      )}
 
       {/* Categories */}
       <section className="my-6">
@@ -379,8 +389,11 @@ function ProductRow({
       body: JSON.stringify(body),
     });
     setSaving(false);
-    if (res.ok) onChanged();
-    else alert((await res.json()).error ?? "Save failed");
+    const d = await res.json().catch(() => ({}));
+    if (res.ok) {
+      if (d.warning) alert(d.warning);
+      onChanged();
+    } else alert(d.error ?? "Save failed");
   }
 
   return (

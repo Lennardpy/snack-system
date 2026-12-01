@@ -3,8 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { discountStage, effectivePriceCents } from "@/lib/pricing";
+import VatCheck from "@/components/VatCheck";
 
 interface Category { id: string; name: string }
+type Vat = "ZERO" | "LOW" | "STANDARD";
+const VAT_LABEL: Record<Vat, string> = { ZERO: "0% BTW", LOW: "9% BTW", STANDARD: "21% BTW" };
 interface Product {
   id: string;
   name: string;
@@ -14,13 +17,14 @@ interface Product {
   archived: boolean;
   imageUrl: string | null;
   expiresAt: string | null;
+  vatCategory: Vat;
   category: Category;
 }
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [form, setForm] = useState({ name: "", price: "", categoryId: "", stock: "" });
+  const [form, setForm] = useState({ name: "", price: "", categoryId: "", stock: "", vatCategory: "LOW" as Vat });
   const [saving, setSaving] = useState(false);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -44,7 +48,7 @@ export default function ProductsPage() {
   async function addProduct(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    await fetch("/api/admin/products", {
+    const res = await fetch("/api/admin/products", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -52,19 +56,25 @@ export default function ProductsPage() {
         price: Math.round(parseFloat(form.price) * 100),
         categoryId: form.categoryId,
         stock: form.stock ? parseInt(form.stock) : null,
+        vatCategory: form.vatCategory,
       }),
     });
-    setForm({ name: "", price: "", categoryId: "", stock: "" });
+    const d = await res.json().catch(() => ({}));
+    if (d.warning) alert(d.warning);
+    setForm({ name: "", price: "", categoryId: "", stock: "", vatCategory: "LOW" });
     setSaving(false);
     load();
   }
 
   async function patch(id: string, data: Record<string, unknown>) {
-    await fetch(`/api/admin/products/${id}`, {
+    const res = await fetch(`/api/admin/products/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) alert(d.error ?? "Save failed");
+    else if (d.warning) alert(d.warning);
     load();
   }
 
@@ -255,6 +265,8 @@ export default function ProductsPage() {
         </form>
       </div>
 
+      <VatCheck />
+
       {/* Add product form */}
       <form onSubmit={addProduct} className="mb-8 flex flex-wrap items-end gap-3 rounded-2xl border border-gray-800 bg-gray-900 p-5">
         <Field label="Name">
@@ -272,6 +284,12 @@ export default function ProductsPage() {
             required className="w-40 rounded-lg bg-gray-800 px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500">
             <option value="">Select…</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Field>
+        <Field label="BTW">
+          <select value={form.vatCategory} onChange={(e) => setForm({ ...form, vatCategory: e.target.value as Vat })}
+            className="w-28 rounded-lg bg-gray-800 px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500">
+            {(Object.keys(VAT_LABEL) as Vat[]).map((v) => <option key={v} value={v}>{VAT_LABEL[v]}</option>)}
           </select>
         </Field>
         <Field label="Stock (blank = ∞)">
@@ -402,6 +420,22 @@ export default function ProductsPage() {
                       title="Set a best-before date (50% off in its final week and after)"
                       className="rounded-lg bg-gray-800 px-2 py-1.5 text-sm outline-none focus:ring-2 focus:ring-blue-500 [color-scheme:dark]"
                     />
+                  </div>
+
+                  {/* VAT (BTW) — goes to the product in Congressus */}
+                  <div className="flex-shrink-0">
+                    <select
+                      value={p.vatCategory}
+                      onChange={(e) => {
+                        if (e.target.value !== p.vatCategory) patch(p.id, { vatCategory: e.target.value });
+                      }}
+                      title="BTW (also set on the product in Congressus)"
+                      className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {(Object.keys(VAT_LABEL) as Vat[]).map((v) => (
+                        <option key={v} value={v}>{VAT_LABEL[v]}</option>
+                      ))}
+                    </select>
                   </div>
 
                   {/* Category selector */}

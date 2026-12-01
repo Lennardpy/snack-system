@@ -280,3 +280,11 @@ POST puts the run's orders back to CONFIRMED (Stress: clears their Congressus
 invoice id — the invoices in Congressus must be deleted by hand; Dimensie: deletes
 the export batch and the unsent specification) and records `undoneAt` on the run.
 409 when already undone or the specification was sent.
+
+### `GET /api/admin/congressus/vat` · `POST`
+BTW check against Stress's Congressus (`src/lib/vat-sync.ts`) — SSS admins and
+Stress-side PPP admins. GET → `{ categories, unmapped, rows: [{ site, productId, name,
+archived, offerId, ours, congressus, status: ok|differs|missing }], unlinked }`; POST
+pushes our VAT (with current name/price) to every product that differs →
+`{ fixed, failed, errors }`. Product create/edit (SSS and Stress PPP) also sends VAT
+(`vat_category_id`); a failed sync returns `{ product, warning }`.

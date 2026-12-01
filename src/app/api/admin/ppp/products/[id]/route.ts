@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePpp } from "@/lib/auth";
 import { productWhere, categoryWhere } from "@/lib/scope";
+import { putCongressusProduct } from "@/lib/congressus";
 
 const VAT = ["ZERO", "LOW", "STANDARD"] as const;
 type Vat = (typeof VAT)[number];
@@ -9,10 +10,9 @@ type Vat = (typeof VAT)[number];
 // Edit a PPP drink. Body may include name, price, categoryId, vatCategory,
 // published, archived, sortOrder.
 //
-// NOTE: Congressus edit-sync (price/name/VAT) is intentionally NOT wired yet — it
-// is blocked on the PPP folder + the confirmed VAT field name (plan §2/§10). The
-// local DB is the source of truth for the POS; add the Congressus PATCH here once
-// unblocked, mirroring updateCongressusProduct().
+// A Stress drink's name, price and VAT go to its product in Stress's Congressus
+// (Dimensie's drinks have no product of their own there; Dimensie's Congressus
+// gets them, without VAT, on export — src/lib/export-offers.ts).
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await requirePpp();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -78,10 +78,28 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   }
 
+  let product;
   try {
-    const product = await prisma.pppProduct.update({ where: { id }, data });
-    return NextResponse.json({ product });
+    product = await prisma.pppProduct.update({ where: { id }, data });
   } catch {
     return NextResponse.json({ error: "Product not found" }, { status: 404 });
   }
+
+  const changed =
+    (data.name !== undefined && data.name !== current.name) ||
+    (data.price !== undefined && data.price !== current.price) ||
+    (data.vatCategory !== undefined && data.vatCategory !== current.vatCategory);
+  if (changed && product.associationId === "stress" && product.congressusProductOfferId) {
+    try {
+      await putCongressusProduct("stress", product.congressusProductOfferId, {
+        name: product.name,
+        price: product.price / 100,
+        vat: product.vatCategory,
+      });
+    } catch (err) {
+      console.error(`Congressus sync of drink ${id} failed:`, err);
+      return NextResponse.json({ product, warning: `Saved, but Congressus wasn't updated: ${(err as Error).message}` });
+    }
+  }
+  return NextResponse.json({ product });
 }
