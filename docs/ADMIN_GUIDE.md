@@ -107,6 +107,8 @@ All figures count **confirmed and exported** purchases in the chosen period.
 - **BTW in Congressus** (also on the PPP Drinks page, Stress side) — **Check BTW**
   compares every snack and Stress drink with its product in Congressus and lists
   the ones that differ; **Fix N in Congressus** sets them to what SSS/PPP has.
+  Both can take a minute: Congressus allows 180 requests a minute, and the
+  system paces itself to stay under that.
 - **Edit stock** — click the stock line under the product name to set a count
   (blank = unlimited). When stock reaches **0** the product is shown greyed-out
   with an **Out of stock** label in the kiosk — but members can **still buy it**

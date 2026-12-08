@@ -86,7 +86,7 @@ export default function VatCheck() {
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => check()} disabled={busy} className="rounded-lg bg-gray-800 px-3 py-1.5 font-medium hover:bg-gray-700 disabled:opacity-40">
-            {busy ? "Working…" : report ? "Check again" : "Check BTW"}
+            {busy ? "Working… (can take a minute)" : report ? "Check again" : "Check BTW"}
           </button>
           {differs.length > 0 && (
             <button onClick={fix} disabled={busy} className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-500 disabled:opacity-40">

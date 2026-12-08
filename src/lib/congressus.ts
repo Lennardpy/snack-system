@@ -83,6 +83,105 @@ function headers(association: AssociationId) {
   };
 }
 
+// ── Rate limit ────────────────────────────────────────────────────────────────
+//
+// Congressus allows 180 requests a minute and 3000 an hour per administration,
+// shared by all its API keys (enforced since 2026-12-05); over that it answers 429
+// with Retry-After. Every call here goes through congressusFetch, which:
+//  - spaces requests to stay under 150/min and 2700/h per association (headroom
+//    for other tools using the same administration),
+//  - pauses until X-RateLimit-Reset when X-RateLimit-Remaining runs low,
+//  - on 429 waits Retry-After and tries again (a 429 means nothing was done, so
+//    retrying a POST is safe — no duplicate invoices).
+// Waits are capped: a call that would have to wait longer fails with a clear error.
+
+const PER_MINUTE = 150;
+const PER_HOUR = 2700;
+const MAX_WAIT_MS = 3 * 60_000;
+const MAX_429_RETRIES = 4;
+
+interface Limiter {
+  stamps: number[]; // request times in the last hour
+  pausedUntil: number; // from the rate-limit headers / a 429
+  queue: Promise<unknown>; // serialises slot-taking so parallel calls don't race
+}
+const limiters = new Map<AssociationId, Limiter>();
+function limiterOf(association: AssociationId): Limiter {
+  let l = limiters.get(association);
+  if (!l) limiters.set(association, (l = { stamps: [], pausedUntil: 0, queue: Promise.resolve() }));
+  return l;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export class CongressusRateLimitError extends Error {}
+
+// Wait for a free slot, then claim it. `deadline` bounds the total wait.
+function takeSlot(association: AssociationId, deadline: number): Promise<void> {
+  const l = limiterOf(association);
+  const next = l.queue.then(async () => {
+    for (;;) {
+      const now = Date.now();
+      l.stamps = l.stamps.filter((t) => t > now - 3600_000);
+      const lastMinute = l.stamps.filter((t) => t > now - 60_000);
+      let until = l.pausedUntil;
+      if (lastMinute.length >= PER_MINUTE) until = Math.max(until, lastMinute[lastMinute.length - PER_MINUTE] + 60_000);
+      if (l.stamps.length >= PER_HOUR) until = Math.max(until, l.stamps[l.stamps.length - PER_HOUR] + 3600_000);
+      if (until <= now) {
+        l.stamps.push(now);
+        return;
+      }
+      if (until > deadline) {
+        const mins = Math.ceil((until - now) / 60_000);
+        throw new CongressusRateLimitError(
+          `Congressus (${association}) rate limit reached (180 requests/min, 3000/hour) — try again in about ${mins} minute${mins === 1 ? "" : "s"}.`
+        );
+      }
+      await sleep(until - now);
+    }
+  });
+  // A failed wait must not block the calls queued behind it.
+  l.queue = next.catch(() => {});
+  return next;
+}
+
+function noteRateHeaders(association: AssociationId, res: Response) {
+  const l = limiterOf(association);
+  const remaining = parseInt(res.headers.get("x-ratelimit-remaining") ?? "", 10);
+  const reset = parseInt(res.headers.get("x-ratelimit-reset") ?? "", 10);
+  if (Number.isFinite(remaining) && remaining <= 3 && Number.isFinite(reset)) {
+    l.pausedUntil = Math.max(l.pausedUntil, reset * 1000 + 500);
+  }
+  if (res.status === 429) {
+    const retryAfter = parseInt(res.headers.get("retry-after") ?? "", 10);
+    const waitMs = Number.isFinite(retryAfter) ? retryAfter * 1000 : Number.isFinite(reset) ? reset * 1000 - Date.now() : 10_000;
+    l.pausedUntil = Math.max(l.pausedUntil, Date.now() + Math.max(1000, waitMs) + 250);
+  }
+}
+
+// fetch() for the Congressus API: adds auth, keeps to the rate limit and retries
+// 429s. `timeoutMs` applies per attempt (not to time spent waiting for a slot).
+async function congressusFetch(
+  association: AssociationId,
+  path: string,
+  init: RequestInit & { timeoutMs?: number } = {}
+): Promise<Response> {
+  const { timeoutMs, ...rest } = init;
+  const deadline = Date.now() + MAX_WAIT_MS;
+  for (let attempt = 0; ; attempt++) {
+    await takeSlot(association, deadline);
+    const res = await fetch(`${BASE}${path}`, {
+      ...rest,
+      headers: headers(association),
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
+    });
+    noteRateHeaders(association, res);
+    if (res.status !== 429 || attempt >= MAX_429_RETRIES) return res;
+    await res.body?.cancel();
+    console.warn(`[congressus] ${association} 429 on ${rest.method ?? "GET"} ${path.split("?")[0]} — waiting and retrying`);
+  }
+}
+
 // SSS lives in Stress's Congressus only.
 const SSS_FOLDER_ID = CONFIG.stress.sssFolderId!;
 
@@ -181,7 +280,7 @@ export async function fetchBankDetails(
   for (let i = 0; i < todo.length; i += 5) {
     await Promise.all(
       todo.slice(i, i + 5).map(async (id) => {
-        const res = await fetch(`${BASE}/members/${id}`, { headers: headers(association) });
+        const res = await congressusFetch(association, `/members/${id}`);
         if (!res.ok) throw new Error(`Congressus (${association}) /members/${id} failed: ${res.status}`);
         out.set(id, bankDetailsOf(association, (await res.json()) as CongressusMember));
       })
@@ -199,10 +298,7 @@ export async function fetchAllMembers(association: AssociationId): Promise<Congr
     let page = 1;
 
     while (true) {
-      const res = await fetch(
-        `${BASE}/members?page=${page}&page_size=100&status_id=${statusId}`,
-        { headers: headers(association) }
-      );
+      const res = await congressusFetch(association, `/members?page=${page}&page_size=100&status_id=${statusId}`);
 
       if (!res.ok) {
         throw new Error(`Congressus (${association}) /members failed: ${res.status} ${await res.text()}`);
@@ -247,10 +343,7 @@ export interface CongressusFolderProduct {
 
 // Fetch all products in the SSS folder from Congressus.
 export async function fetchSSSFolderProducts(): Promise<CongressusFolderProduct[]> {
-  const res = await fetch(
-    `${BASE}/products?folder_id=${SSS_FOLDER_ID}&page_size=100`,
-    { headers: headers("stress") }
-  );
+  const res = await congressusFetch("stress", `/products?folder_id=${SSS_FOLDER_ID}&page_size=100`);
   if (!res.ok) {
     throw new Error(`Congressus folder fetch failed: ${res.status} ${await res.text()}`);
   }
@@ -270,9 +363,8 @@ export async function createCongressusProduct(
   priceEuros: number,
   vat: VatCategory = "LOW"
 ): Promise<{ offerId: number; vatError?: string }> {
-  const res = await fetch(`${BASE}/products`, {
+  const res = await congressusFetch("stress", `/products`, {
     method: "POST",
-    headers: headers("stress"),
     body: JSON.stringify({
       folder_id: SSS_FOLDER_ID,
       name,
@@ -326,9 +418,11 @@ export async function updateCongressusProduct(
 export async function putCongressusProduct(
   association: AssociationId,
   offerId: number,
-  fields: { name: string; price: number; vat?: VatCategory }
+  fields: { name: string; price: number; vat?: VatCategory },
+  // The product as just read from Congressus, if the caller has it (saves a request).
+  current?: CongressusProductDetail
 ): Promise<void> {
-  const current = await getCongressusProduct(association, offerId);
+  current ??= await getCongressusProduct(association, offerId);
   const folderId = current.folder?.id ?? current.folder_id;
   if (folderId == null) throw new Error(`Congressus product ${offerId} has no folder`);
 
@@ -346,9 +440,8 @@ export async function putCongressusProduct(
   const wantedVatId = setVat ? await vatCategoryId(association, fields.vat!) : undefined;
   if (setVat) body.vat_category_id = wantedVatId;
 
-  const res = await fetch(`${BASE}/products/${offerId}`, {
+  const res = await congressusFetch(association, `/products/${offerId}`, {
     method: "PUT",
-    headers: headers(association),
     body: JSON.stringify(body),
   });
   const answer = await res.text();
@@ -360,8 +453,8 @@ export async function putCongressusProduct(
   // Congressus answers 202 (accepted), so check the VAT actually changed — give it
   // a few seconds — and say exactly what it shows if not.
   let shown: number | null = null;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 1500));
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await sleep(attempt === 0 ? 1000 : 2000);
     const now = await getCongressusProduct(association, offerId);
     shown = now.vat_category?.id ?? null;
     if (shown === wantedVatId) return;
@@ -390,8 +483,8 @@ export interface CongressusProductDetail {
 }
 
 export async function getCongressusProduct(association: AssociationId, offerId: number): Promise<CongressusProductDetail> {
-  const res = await fetch(`${BASE}/products/${offerId}`, { headers: headers(association), cache: "no-store" });
-  if (!res.ok) throw new Error(`Congressus get product ${offerId} failed: ${res.status} ${await res.text()}`);
+  const res = await congressusFetch(association, `/products/${offerId}`, { cache: "no-store" });
+  if (!res.ok) throw new CongressusHttpError(`Congressus get product ${offerId} failed: ${res.status} ${await res.text()}`, res.status);
   return res.json();
 }
 
@@ -415,7 +508,7 @@ const vatCache = new Map<AssociationId, { at: number; list: CongressusVatCategor
 export async function fetchVatCategories(association: AssociationId): Promise<CongressusVatCategory[]> {
   const hit = vatCache.get(association);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.list;
-  const res = await fetch(`${BASE}/vat-categories?page_size=100`, { headers: headers(association) });
+  const res = await congressusFetch(association, `/vat-categories?page_size=100`);
   if (!res.ok) throw new Error(`Congressus VAT categories fetch failed: ${res.status} ${await res.text()}`);
   const json: { data?: CongressusVatCategory[] } | CongressusVatCategory[] = await res.json();
   const list = (Array.isArray(json) ? json : json.data ?? []).map((c) => ({ ...c, percentage: Number(c.percentage) }));
@@ -458,7 +551,7 @@ export interface CongressusProductWithVat extends CongressusFolderProduct {
 export async function fetchFolderProducts(association: AssociationId, folderId: number): Promise<CongressusProductWithVat[]> {
   const out: CongressusProductWithVat[] = [];
   for (let page = 1; page <= 50; page++) {
-    const res = await fetch(`${BASE}/products?folder_id=${folderId}&page_size=100&page=${page}`, { headers: headers(association) });
+    const res = await congressusFetch(association, `/products?folder_id=${folderId}&page_size=100&page=${page}`);
     if (!res.ok) throw new Error(`Congressus folder ${folderId} fetch failed: ${res.status} ${await res.text()}`);
     const json: { data: CongressusProductWithVat[]; has_next?: boolean } = await res.json();
     out.push(...json.data);
@@ -483,9 +576,8 @@ export async function createPppCongressusProduct(
   folderId: number | null = CONFIG[association].pppFolderId
 ): Promise<{ offerId: number | null; vatError?: string }> {
   if (folderId == null) throw new Error(`No PPP product folder configured in ${association}'s Congressus`);
-  const res = await fetch(`${BASE}/products`, {
+  const res = await congressusFetch(association, `/products`, {
     method: "POST",
-    headers: headers(association),
     body: JSON.stringify({
       folder_id: folderId,
       name,
@@ -500,10 +592,7 @@ export async function createPppCongressusProduct(
   }
 
   // Resolve the real offer ID from the PPP folder listing (same quirk as SSS).
-  const folderRes = await fetch(
-    `${BASE}/products?folder_id=${folderId}&page_size=100`,
-    { headers: headers(association) }
-  );
+  const folderRes = await congressusFetch(association, `/products?folder_id=${folderId}&page_size=100`);
   if (!folderRes.ok) {
     throw new Error(
       `Congressus PPP folder fetch failed: ${folderRes.status} ${await folderRes.text()}`
@@ -527,9 +616,8 @@ export async function createPppCongressusProduct(
 // "PPP" in Dimensie's, on its first export). Returns the folder id. Body shape as
 // confirmed when the Stress PPP folder was created (docs/CONGRESSUS.md).
 export async function createProductFolder(association: AssociationId, name: string): Promise<number> {
-  const res = await fetch(`${BASE}/product-folders`, {
+  const res = await congressusFetch(association, `/product-folders`, {
     method: "POST",
-    headers: headers(association),
     body: JSON.stringify({ name, parent_id: null, published: false, slug: name.toLowerCase() }),
   });
   if (!res.ok) {
@@ -630,10 +718,9 @@ export async function createSaleInvoice(
   const items = buildCongressusItems(association, lines, reference);
   const cfg = CONFIG[association];
 
-  const res = await fetch(`${BASE}/sale-invoices`, {
+  const res = await congressusFetch(association, `/sale-invoices`, {
     method: "POST",
-    signal: AbortSignal.timeout(30_000),
-    headers: headers(association),
+    timeoutMs: 30_000,
     body: JSON.stringify({
       member_id: memberId,
       invoice_date: new Date().toISOString().split("T")[0],

@@ -1,12 +1,14 @@
 import { prisma } from "./prisma";
 import {
   congressusConfig,
+  CongressusHttpError,
   fetchFolderProducts,
   fetchVatCategories,
   getCongressusProduct,
   putCongressusProduct,
   vatFromCongressus,
   VAT_PERCENT,
+  type CongressusProductDetail,
   type VatCategory,
 } from "./congressus";
 
@@ -28,6 +30,10 @@ export interface VatRow {
 }
 
 export async function vatReport() {
+  return (await collect()).report;
+}
+
+async function collect() {
   const cfg = congressusConfig("stress");
   const [categories, sssRemote, pppRemote, sss, ppp] = await Promise.all([
     fetchVatCategories("stress"),
@@ -45,23 +51,27 @@ export async function vatReport() {
   ]);
   const remote = new Map([...sssRemote, ...pppRemote].map((p) => [p.id, p]));
 
-  // The VAT from each product itself (GET /products/{id}) — the folder listing may
-  // not carry it. Five at a time.
-  const offerIds = [...sss, ...ppp].map((p) => p.congressusProductOfferId).filter((x): x is number => x != null);
-  const detail = new Map<number, Awaited<ReturnType<typeof getCongressusProduct>> | null>();
-  for (let i = 0; i < offerIds.length; i += 5) {
-    await Promise.all(
-      offerIds.slice(i, i + 5).map(async (id) => {
-        detail.set(id, await getCongressusProduct("stress", id).catch(() => null));
-      })
-    );
+  // Each linked product's own record (GET /products/{id}): it has the VAT for
+  // sure, and the fix resends it. Congressus allows 180 requests a minute, so
+  // these go one at a time through the rate-limited client. A product Congressus
+  // no longer has (404) shows as missing; any other failure stops the check
+  // rather than showing a wrong VAT.
+  const offerIds = [...new Set([...sss, ...ppp].map((p) => p.congressusProductOfferId).filter((x): x is number => x != null))];
+  const detail = new Map<number, CongressusProductDetail | null>();
+  for (const id of offerIds) {
+    try {
+      detail.set(id, await getCongressusProduct("stress", id));
+    } catch (err) {
+      if (err instanceof CongressusHttpError && err.status === 404) detail.set(id, null);
+      else throw err;
+    }
   }
 
   const rows: VatRow[] = [];
   for (const [site, list] of [["sss", sss], ["ppp", ppp]] as const) {
     for (const p of list) {
       const id = p.congressusProductOfferId;
-      const r = id != null ? (detail.get(id) ?? remote.get(id)) : undefined;
+      const r = id != null ? (detail.get(id) ?? undefined) : undefined;
       const pct = r ? (r.vat_category?.percentage ?? r.vat_percentage ?? null) : null;
       rows.push({
         site,
@@ -76,7 +86,7 @@ export async function vatReport() {
     }
   }
   const linked = new Set(rows.map((r) => r.offerId));
-  return {
+  const report = {
     categories: categories.map((c) => ({ id: c.id, name: c.name, percentage: c.percentage })),
     // Our levels with no matching category in Congressus (can't be set there).
     unmapped: (Object.keys(VAT_PERCENT) as VatCategory[]).filter(
@@ -88,12 +98,15 @@ export async function vatReport() {
       .filter((p) => !linked.has(p.id))
       .map((p) => ({ offerId: p.id, name: p.name, archived: p.is_archived, vat: p.vat_category ? `${p.vat_category.name} ${Number(p.vat_category.percentage)}%` : "none" })),
   };
+  return { report, detail };
 }
 
 // Push our VAT (with the current name and price) to every product that differs.
+// One product at a time: each is a PUT plus a check that the VAT changed, and
+// Congressus allows 180 requests a minute.
 export async function vatFix() {
-  const { rows } = await vatReport();
-  const todo = rows.filter((r) => r.status === "differs" && r.offerId != null);
+  const { report, detail } = await collect();
+  const todo = report.rows.filter((r) => r.status === "differs" && r.offerId != null);
   const products = new Map(
     [
       ...(await prisma.product.findMany({ where: { id: { in: todo.filter((r) => r.site === "sss").map((r) => r.productId) } } })),
@@ -102,20 +115,20 @@ export async function vatFix() {
   );
   let fixed = 0;
   const errors: string[] = [];
-  // Five at a time (each update is checked afterwards, which can take a few seconds).
-  for (let i = 0; i < todo.length; i += 5) {
-    await Promise.all(
-      todo.slice(i, i + 5).map(async (r) => {
-        const p = products.get(r.productId);
-        if (!p) return;
-        try {
-          await putCongressusProduct("stress", r.offerId!, { name: p.name, price: p.price / 100, vat: p.vatCategory });
-          fixed++;
-        } catch (err) {
-          errors.push(`${r.name}: ${(err as Error).message}`);
-        }
-      })
-    );
+  for (const r of todo) {
+    const p = products.get(r.productId);
+    if (!p) continue;
+    try {
+      await putCongressusProduct(
+        "stress",
+        r.offerId!,
+        { name: p.name, price: p.price / 100, vat: p.vatCategory },
+        detail.get(r.offerId!) ?? undefined
+      );
+      fixed++;
+    } catch (err) {
+      errors.push(`${r.name}: ${(err as Error).message}`);
+    }
   }
   return { fixed, failed: errors.length, errors };
 }

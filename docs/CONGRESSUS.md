@@ -24,6 +24,27 @@ and monthly sale-invoices (out). Client code lives in `src/lib/congressus.ts`.
 > pending snacks AND drinks on **one** Congressus invoice per export (`"SSS & PPP <period>"`)
 > — see below.
 
+## Rate limit
+
+Since 2026-12-05 Congressus enforces **180 requests a minute and 3000 an hour per
+administration**, shared by every API key of that administration (so also other
+tools using Stress's Congressus). Over the limit it answers **429** with
+`Retry-After`; every answer carries `X-RateLimit-Limit/Remaining/Reset`.
+
+All calls go through `congressusFetch` in `src/lib/congressus.ts`, which per
+association:
+
+- spaces requests to at most 150/min and 2700/hour (headroom for other tools),
+- pauses until `X-RateLimit-Reset` when `X-RateLimit-Remaining` drops to 3,
+- on a 429 waits `Retry-After` and retries (up to 4 times). A 429 means nothing
+  was processed, so retrying a `POST /sale-invoices` cannot create a duplicate,
+- gives up with "rate limit reached — try again in about N minutes" if it would
+  have to wait more than 3 minutes for one request.
+
+Effect: the BTW check (one `GET` per linked product) and the month-end export
+(one `POST` per member) no longer fail on 429 — with more than ~150 products or
+members they simply take a little longer (about a minute per 150 requests).
+
 ## Members (Congressus → SSS)
 
 `Members → Sync Stress` / `Sync Dimensie` calls `fetchAllMembers(association)`,
@@ -170,4 +191,5 @@ as before.
 | `GET /products/{id}` → **404** | endpoint not usable with these ids | read products from the folder listing |
 | `422 page_size` | `page_size > 100` | cap at 100 |
 | Product VAT write → **500** | `vat_category: {…}` / `vat_percentage` aren't writable | send `vat_category_id` (from `GET /vat-categories`) |
+| **429** Too Many Requests | over 180 requests/min or 3000/hour (whole administration) | `congressusFetch` paces and retries — see *Rate limit* |
 | Product `PATCH` → **404** | products use `PUT`/`DELETE`, not `PATCH` | use `PUT /products/{offerId}` |

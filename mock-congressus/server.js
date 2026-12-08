@@ -461,6 +461,9 @@ function dashboard() {
 
 // ── Server ───────────────────────────────────────────────────────────────────
 
+const RATE_LIMIT = parseInt(process.env.MOCK_RATE_LIMIT ?? "", 10) || 0;
+const rateStamps = [];
+
 http
   .createServer((req, res) => {
     let raw = "";
@@ -470,6 +473,21 @@ http
       const path = url.pathname.replace(/^\/v30/, "");
       try {
         if (path === "/health") return send(res, 200, { ok: true });
+        // MOCK_RATE_LIMIT=N: like Congressus (180/min), answer 429 + Retry-After
+        // past N API requests in a rolling minute.
+        if (RATE_LIMIT && !path.startsWith("/__mock") && !path.startsWith("/oauth")) {
+          const now = Date.now();
+          while (rateStamps.length && rateStamps[0] <= now - 60_000) rateStamps.shift();
+          const reset = Math.ceil(((rateStamps[0] ?? now) + 60_000) / 1000);
+          if (rateStamps.length >= RATE_LIMIT) {
+            res.writeHead(429, { "Content-Type": "application/json", "Retry-After": String(Math.max(1, reset - Math.floor(now / 1000))), "X-RateLimit-Limit": String(RATE_LIMIT), "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": String(reset) });
+            return res.end(JSON.stringify({ code: 429, status: "Too Many Requests" }));
+          }
+          rateStamps.push(now);
+          res.setHeader("X-RateLimit-Limit", String(RATE_LIMIT));
+          res.setHeader("X-RateLimit-Remaining", String(RATE_LIMIT - rateStamps.length));
+          res.setHeader("X-RateLimit-Reset", String(reset));
+        }
         if (path.startsWith("/__mock")) {
           if (!ADMIN_KEY || url.searchParams.get("key") !== ADMIN_KEY) return send(res, 401, { message: "Unauthorized" });
           if (req.method === "GET" && path === "/__mock") return send(res, 200, dashboard(), "text/html; charset=utf-8");
