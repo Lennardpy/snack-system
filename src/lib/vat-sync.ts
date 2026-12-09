@@ -51,14 +51,20 @@ async function collect() {
   ]);
   const remote = new Map([...sssRemote, ...pppRemote].map((p) => [p.id, p]));
 
-  // Each linked product's own record (GET /products/{id}): it has the VAT for
-  // sure, and the fix resends it. Congressus allows 180 requests a minute, so
-  // these go one at a time through the rate-limited client. A product Congressus
-  // no longer has (404) shows as missing; any other failure stops the check
-  // rather than showing a wrong VAT.
-  const offerIds = [...new Set([...sss, ...ppp].map((p) => p.congressusProductOfferId).filter((x): x is number => x != null))];
+  // The VAT comes from the folder listings when they carry it (a few requests).
+  // Reading every product one by one took hundreds of requests per click, which
+  // under Congressus's rate limit ran past Railway's timeout (502, 2026-12-09).
+  // A product not in those folders, or a listing without `vat_category`, is read
+  // with GET /products/{id}. A product Congressus no longer has (404) shows as
+  // missing; any other failure stops the check rather than showing a wrong VAT.
   const detail = new Map<number, CongressusProductDetail | null>();
-  for (const id of offerIds) {
+  for (const [list, folderId] of [[sssRemote, cfg.sssFolderId!], [pppRemote, cfg.pppFolderId]] as const) {
+    for (const p of list) {
+      if ("vat_category" in p) detail.set(p.id, { ...p, folder_id: folderId ?? undefined });
+    }
+  }
+  const offerIds = [...new Set([...sss, ...ppp].map((p) => p.congressusProductOfferId).filter((x): x is number => x != null))];
+  for (const id of offerIds.filter((id) => !detail.has(id))) {
     try {
       detail.set(id, await getCongressusProduct("stress", id));
     } catch (err) {

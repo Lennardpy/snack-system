@@ -166,14 +166,16 @@ async function congressusFetch(
   path: string,
   init: RequestInit & { timeoutMs?: number } = {}
 ): Promise<Response> {
-  const { timeoutMs, ...rest } = init;
+  // Every attempt is bounded, so a hanging Congressus gives an error instead of
+  // a request that runs until the proxy cuts it off.
+  const { timeoutMs = 30_000, ...rest } = init;
   const deadline = Date.now() + MAX_WAIT_MS;
   for (let attempt = 0; ; attempt++) {
     await takeSlot(association, deadline);
     const res = await fetch(`${BASE}${path}`, {
       ...rest,
       headers: headers(association),
-      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
+      signal: AbortSignal.timeout(timeoutMs),
     });
     noteRateHeaders(association, res);
     if (res.status !== 429 || attempt >= MAX_429_RETRIES) return res;

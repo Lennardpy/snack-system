@@ -103,6 +103,11 @@ Tested on the live API (2026-12-09):
   touches `published`, `is_archived`, description or memo.
 - The 202 answer is the updated product (with `vat_category`), so the VAT change
   is checked from the answer, with a GET as fallback.
+- The BTW check/fix reads the VAT from the **folder listings** (`vat_category` is
+  in them), a few requests in total; only products outside the SSS/PPP folders
+  are read one by one. Reading every product separately cost hundreds of requests
+  per click and, under the rate limit, ran past Railway's timeout (502).
+- Every Congressus request has a 30 s timeout per attempt (`congressusFetch`).
 
 ### Backfilling existing products
 Products created before offer ids were tracked can be matched to the folder by
