@@ -399,8 +399,15 @@ screen and the bill agree), `src/lib/charity.ts`.
   `ensureDonationProduct` (creates/publishes "Donation", €1, ZERO VAT, category
   "Charity" sorted first; for Stress also in Congressus).
 - **Public screen** `/charity` (PPP domain, no login) polls `GET /api/charity`
-  (rate-limited, names and amounts only): the open charity borrel, else the latest
-  one of the last two days.
+  (rate-limited): the open charity borrel, else the latest one of the last two
+  days. It returns the amounts, the logo URL and `recent` — the last 8 orders with
+  a donation, by the member's **first name only** (`recentDonations`). The screen
+  (`src/app/charity`, Newsprint styles in `charity.css`) announces new ones and
+  turns a rise in the SumUp card total into a "Card" entry client-side.
+- **Logo** — `charityLogo` (bytes in the DB), `charityLogoType`, `charityLogoAt`.
+  `POST/DELETE /api/admin/ppp/activities/[id]/charity/logo` (multipart `logo`,
+  ≤ 1 MB, PNG/JPEG/WebP by magic bytes — no SVG); served publicly by
+  `GET /api/charity/logo?activityId=&v=` with `nosniff`.
 - Admin: `GET/PATCH /api/admin/ppp/activities/[id]/charity`
   `{ priceLevel?, charityActive?, charityName?, charityGoalCents?, createDonationProduct? }`.
 - `POST /api/ppp/activities` takes an optional `date` (YYYY-MM-DD) to prepare a

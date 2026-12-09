@@ -245,9 +245,15 @@ Drink prices that move with demand, for a borrel game.
   name). So for card payers, also **raise the prices in the SumUp app** and add a
   €1 item called exactly **Donation** there. SumUp names that match no drink here
   are listed as "not counted".
-- Put **ppp.51vo.nl/charity** on a screen at the bar (no login): the charity, the
-  total raised (counting up live), the goal bar, and the split members / donations
-  / card. It shows the open charity borrel, and its final total for two days after.
+- **Logo:** upload the charity's logo under *Logo on the screen* (PNG, JPG or WebP,
+  max 1 MB; a transparent PNG looks best). Without one the screen shows the name.
+- Put **ppp.51vo.nl/charity** on a screen at the bar (no login). It's laid out like
+  a newspaper front page: the total raised (counting up live), the goal bar, the
+  split members / donations / card, the logo, and the latest donations. Each new
+  donation slides into the list and runs as a "Just in" band along the bottom with
+  the member's **first name** (card payments show as "Card", SumUp doesn't say who
+  paid, and they show up to a minute late). It shows the open charity borrel, and
+  its final total for two days after.
 - **■ Stop charity** stops counting new orders as donations (what's raised stays).
 - A borrel that isn't in Alexia (yet) can be prepared ahead: **Activities** →
   name + **day** → **Create activity**.

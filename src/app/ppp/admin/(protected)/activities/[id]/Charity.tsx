@@ -14,6 +14,7 @@ interface Settings {
   charityActive: boolean;
   charityName: string | null;
   charityGoalCents: number | null;
+  charityLogoAt: string | null;
 }
 interface Totals {
   totalCents: number;
@@ -77,6 +78,26 @@ export default function Charity({ activityId }: { activityId: string }) {
     const d = res ? await res.json().catch(() => ({})) : {};
     if (!res?.ok) setMessage(d.error ?? "Saving failed");
     else if (d.warning) setMessage(d.warning);
+    await load();
+    setBusy(false);
+  }
+
+  async function uploadLogo(file: File) {
+    setBusy(true);
+    setMessage("");
+    const body = new FormData();
+    body.append("logo", file);
+    const res = await fetch(`/api/admin/ppp/activities/${activityId}/charity/logo`, { method: "POST", body }).catch(() => null);
+    const d = res ? await res.json().catch(() => ({})) : {};
+    if (!res?.ok) setMessage(d.error ?? "Upload failed");
+    await load();
+    setBusy(false);
+  }
+
+  async function removeLogo() {
+    if (!confirm("Remove the logo from the charity screen?")) return;
+    setBusy(true);
+    await fetch(`/api/admin/ppp/activities/${activityId}/charity/logo`, { method: "DELETE" }).catch(() => null);
     await load();
     setBusy(false);
   }
@@ -197,6 +218,38 @@ export default function Charity({ activityId }: { activityId: string }) {
             >
               Save
             </button>
+          </div>
+
+          <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+            <span className="text-gray-400">Logo on the screen:</span>
+            {settings.charityLogoAt && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/api/charity/logo?activityId=${activityId}&v=${new Date(settings.charityLogoAt).getTime()}`}
+                alt="Charity logo"
+                className="h-12 max-w-40 rounded bg-white object-contain p-1"
+              />
+            )}
+            <label className="cursor-pointer rounded-lg bg-gray-800 px-3 py-1.5 text-gray-200 hover:bg-gray-700 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-pink-400">
+              {settings.charityLogoAt ? "Replace" : "Upload logo"}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                disabled={busy}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) uploadLogo(f);
+                }}
+              />
+            </label>
+            {settings.charityLogoAt && (
+              <button onClick={removeLogo} disabled={busy} className="text-gray-500 underline hover:text-gray-300 disabled:opacity-40">
+                Remove
+              </button>
+            )}
+            <span className="text-xs text-gray-500">PNG, JPG or WebP, max 1 MB. A transparent PNG looks best.</span>
           </div>
 
           <div className="mb-2 text-sm">

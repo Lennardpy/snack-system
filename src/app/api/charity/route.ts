@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
-import { charityTotals, currentCharityActivityId } from "@/lib/charity";
+import { charityTotals, currentCharityActivityId, recentDonations } from "@/lib/charity";
 
 // PUBLIC — the charity screen (/charity) polls this. The current charity borrel
 // (or ?activityId= for one in charity mode). Exposes only the borrel and charity
-// names and the amounts — no members, no orders.
+// names, the amounts, the logo and the latest donations by first name only.
 export async function GET(req: NextRequest) {
   if (!rateLimit(`charity:${clientIp(req)}`, 120, 60_000)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
@@ -13,11 +13,16 @@ export async function GET(req: NextRequest) {
   const id = req.nextUrl.searchParams.get("activityId") ?? (await currentCharityActivityId());
   const t = id ? await charityTotals(id) : null;
   if (!t || !t.active) return NextResponse.json({ active: false }, { headers });
+  const recent = await recentDonations(t.activityId);
   return NextResponse.json(
     {
       active: true,
       open: t.open,
       borrel: t.borrel,
+      date: t.date,
+      host: t.associationId === "dimensie" ? "Dimensie" : "Stress",
+      logoUrl: t.logoAt ? `/api/charity/logo?activityId=${encodeURIComponent(t.activityId)}&v=${t.logoAt.getTime()}` : null,
+      recent: recent.map((r) => ({ id: r.id, at: r.at, name: r.name, cents: r.cents })),
       charityName: t.charityName,
       goalCents: t.goalCents,
       totalCents: t.totalCents,

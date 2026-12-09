@@ -15,6 +15,9 @@ export interface CharityTotals {
   borrel: string;
   charityName: string | null;
   goalCents: number | null;
+  date: Date;
+  associationId: string;
+  logoAt: Date | null; // set when the charity has a logo
   active: boolean;
   open: boolean;
   totalCents: number;
@@ -43,7 +46,10 @@ async function cachedSumup(activityId: string) {
 export async function charityTotals(activityId: string): Promise<CharityTotals | null> {
   const a = await prisma.pppActivity.findUnique({
     where: { id: activityId },
-    select: { id: true, name: true, status: true, associationId: true, charityActive: true, charityName: true, charityGoalCents: true },
+    select: {
+      id: true, name: true, date: true, status: true, associationId: true,
+      charityActive: true, charityName: true, charityGoalCents: true, charityLogoAt: true,
+    },
   });
   if (!a) return null;
 
@@ -89,6 +95,9 @@ export async function charityTotals(activityId: string): Promise<CharityTotals |
     borrel: a.name,
     charityName: a.charityName,
     goalCents: a.charityGoalCents,
+    date: a.date,
+    associationId: a.associationId,
+    logoAt: a.charityLogoAt,
     active: a.charityActive,
     open: a.status === "OPEN",
     totalCents: membersCents + donationProductCents + card.donationCents,
@@ -101,6 +110,44 @@ export async function charityTotals(activityId: string): Promise<CharityTotals |
     cardAvailable,
     cardUnmatched: card.unmatched,
   };
+}
+
+// The latest donations of a charity borrel for the public screen, newest first:
+// one entry per order with a donation, named by the member's FIRST name only
+// (it's a public page). Card payments aren't per person in SumUp; the screen
+// shows a rise in the card total as "Card".
+export interface DonationEvent {
+  id: string;
+  at: Date;
+  name: string;
+  cents: number;
+}
+export async function recentDonations(activityId: string, take = 8): Promise<DonationEvent[]> {
+  const invoices = await prisma.pppInvoice.findMany({
+    where: { activityId, lines: { some: { donationCents: { gt: 0 } } } },
+    orderBy: { confirmedAt: "desc" },
+    take,
+    select: {
+      id: true,
+      confirmedAt: true,
+      member: { select: { firstName: true } },
+      lines: { where: { donationCents: { gt: 0 } }, select: { donationCents: true, quantity: true } },
+    },
+  });
+  return invoices.map((i) => ({
+    id: i.id,
+    at: i.confirmedAt,
+    name: i.member.firstName.trim().split(/\s+/)[0] || "Someone",
+    cents: i.lines.reduce((s, l) => s + l.donationCents * l.quantity, 0),
+  }));
+}
+
+// PNG, JPEG or WebP by their magic bytes; anything else (SVG, HTML, …) → null.
+export function sniffLogoType(b: Buffer): string | null {
+  if (b.length > 8 && b[0] === 0x89 && b.toString("latin1", 1, 4) === "PNG") return "image/png";
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length > 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  return null;
 }
 
 // The charity borrel the public screen shows: an open one in charity mode (the

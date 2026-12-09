@@ -397,6 +397,11 @@ model PppActivity {
   charityActive    Boolean @default(false)
   charityName      String?
   charityGoalCents Int?
+  // Logo of the charity for the public screen (PNG/JPEG/WebP, ≤ 1 MB). Stored in
+  // the DB rather than on the volume: one small image per charity borrel.
+  charityLogo      Bytes?
+  charityLogoType  String?
+  charityLogoAt    DateTime? // cache-buster for the screen
 }
 
 // One Wall Street price update. `index` = whole ticks since wallstreetStartedAt,

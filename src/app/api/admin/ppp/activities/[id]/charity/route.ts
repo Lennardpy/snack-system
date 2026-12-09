@@ -17,7 +17,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   }
   const a = await prisma.pppActivity.findUniqueOrThrow({
     where: { id },
-    select: { associationId: true, priceLevel: true, charityActive: true, charityName: true, charityGoalCents: true },
+    select: { associationId: true, priceLevel: true, charityActive: true, charityName: true, charityGoalCents: true, charityLogoAt: true },
   });
   const [totals, donationProduct] = await Promise.all([charityTotals(id), findDonationProduct(a.associationId)]);
   return NextResponse.json({ settings: a, totals, donationProduct });
