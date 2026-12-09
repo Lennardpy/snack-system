@@ -85,8 +85,11 @@ A Congressus product has both a product entity id and a **product offer id**.
 - The real offer id (e.g. `118xxx`) only appears once you read the product back
   from the **folder listing** (`GET /products?folder_id=5952`).
 
-So `createCongressusProduct()` creates the product and then re-queries the folder
-to find the real offer id. Using the wrong id silently produces an invoice with
+Since 2026-11-04 the `POST` answer is the created offer itself (`id` =
+`product_offer_id` ≠ `product_id`), so `createCongressusProduct()` /
+`createPppCongressusProduct()` take the offer id from it (`createdOfferId`), and
+only search the whole folder (every page) when the answer has the old shape. The
+BTW is then set with a separate update. Using the wrong id silently produces an invoice with
 **empty line items**.
 
 > `page_size` maxes out at **100**. (`GET /products/{offerId}` works now; it used

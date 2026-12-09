@@ -380,24 +380,10 @@ export async function createCongressusProduct(
     );
   }
 
-  // Query the folder to get the real product_offer_id (the POST response id
-  // is the product entity ID, not the offer ID used in invoices).
-  const folderProducts = await fetchSSSFolderProducts();
-  const matches = folderProducts.filter((p) => p.name === name && !p.is_archived);
-
-  if (matches.length === 0) {
-    throw new Error(
-      `Created Congressus product "${name}" but could not find it in SSS folder`
-    );
-  }
-
-  // Use the highest offer ID (most recently created)
-  const best = matches.reduce((a, b) =>
-    a.product_offer_id > b.product_offer_id ? a : b
-  );
+  const offerId = await createdOfferId("stress", res, SSS_FOLDER_ID, name);
   // Then its VAT, with an update (the create stays the proven name/price call). A
   // failure here doesn't undo the create — the offer id must still be saved.
-  return { offerId: best.product_offer_id, vatError: await trySetVat("stress", best.product_offer_id, name, priceEuros, vat) };
+  return { offerId, vatError: await trySetVat("stress", offerId, name, priceEuros, vat) };
 }
 
 // Update a Stress product's name, price and VAT in Congressus (SSS snack or PPP
@@ -534,6 +520,20 @@ export function vatFromCongressus(percentage: number | null | undefined): VatCat
 }
 
 // Sets a just-created product's VAT; returns the error message instead of throwing.
+// The OFFER id of a product just created with POST /products. Since 2026-11-04
+// the answer carries it (product_offer_id ≠ product_id); before, it held the
+// product's id, so then the folder is searched (every page) for the newest
+// product with that name.
+async function createdOfferId(association: AssociationId, res: Response, folderId: number, name: string): Promise<number> {
+  const created = (await res.json().catch(() => null)) as { product_offer_id?: number; product_id?: number } | null;
+  if (created?.product_offer_id && created.product_id && created.product_offer_id !== created.product_id) {
+    return created.product_offer_id;
+  }
+  const matches = (await fetchFolderProducts(association, folderId)).filter((p) => p.name === name && !p.is_archived);
+  if (matches.length === 0) throw new Error(`Created Congressus product "${name}" but could not find it in folder ${folderId}`);
+  return matches.reduce((a, b) => (a.product_offer_id > b.product_offer_id ? a : b)).product_offer_id;
+}
+
 async function trySetVat(association: AssociationId, offerId: number, name: string, price: number, vat: VatCategory) {
   try {
     await putCongressusProduct(association, offerId, { name, price, vat });
@@ -592,25 +592,11 @@ export async function createPppCongressusProduct(
     );
   }
 
-  // Resolve the real offer ID from the PPP folder listing (same quirk as SSS).
-  const folderRes = await congressusFetch(association, `/products?folder_id=${folderId}&page_size=100`);
-  if (!folderRes.ok) {
-    throw new Error(
-      `Congressus PPP folder fetch failed: ${folderRes.status} ${await folderRes.text()}`
-    );
-  }
-  const data: { data: CongressusFolderProduct[] } = await folderRes.json();
-  const matches = data.data.filter((p) => p.name === name && !p.is_archived);
-  if (matches.length === 0) {
-    throw new Error(`Created PPP product "${name}" but could not find it in the PPP folder`);
-  }
-  const best = matches.reduce((a, b) =>
-    a.product_offer_id > b.product_offer_id ? a : b
-  );
+  const offerId = await createdOfferId(association, res, folderId, name);
   const vatError = CONFIG[association].vat
-    ? await trySetVat(association, best.product_offer_id, name, priceEuros, vat)
+    ? await trySetVat(association, offerId, name, priceEuros, vat)
     : undefined;
-  return { offerId: best.product_offer_id, vatError };
+  return { offerId, vatError };
 }
 
 // Create a product folder at the top level of an association's Congressus (e.g.

@@ -370,8 +370,10 @@ async function api(t, method, path, q, b, res) {
     }
     const p = product(++nextOfferId, b.name, b.price, b.folder_id, b.vat_category_id ?? null);
     t.products.push(p);
-    // Quirk: the POST response carries the ENTITY id, not the offer id.
-    return send(res, 201, { id: p.product_id, product_offer_id: p.product_id, name: p.name });
+    // Since 2026-11-04 the answer is the created offer (id = product_offer_id ≠
+    // product_id). MOCK_OLD_POST=1: the old quirk, where it carried the ENTITY id.
+    if (process.env.MOCK_OLD_POST) return send(res, 201, { id: p.product_id, product_offer_id: p.product_id, name: p.name });
+    return send(res, 201, p);
   }
   if ((m = path.match(/^\/products\/(\d+)$/))) {
     const p = t.products.find((x) => x.id === Number(m[1]));
