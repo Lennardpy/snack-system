@@ -380,6 +380,8 @@ async function api(t, method, path, q, b, res) {
     if (method === "PUT") {
       // MOCK_PUT_500=vat|text|all: reproduce Congressus's 500 on product updates
       // carrying vat_category_id / description or memo / anything.
+      // Like the real API (2026-12-09): any update carrying is_archived answers 500.
+      if ("is_archived" in b) return send(res, 500, { code: 500, message: "Internal Server Error" });
       const crash = process.env.MOCK_PUT_500;
       if (
         crash === "all" ||

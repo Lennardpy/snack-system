@@ -411,10 +411,12 @@ export async function updateCongressusProduct(
 
 // Products are updated with PUT /products/{id} — NOT PATCH (which returns 404),
 // and {id} is the product OFFER id (the object's `id`), not the product entity
-// id. PUT replaces the resource, so we GET the current object and resend it with
-// our fields changed, keeping folder / published / archived as they are. VAT
-// (BTW) is set with `vat_category_id` (writable since the API added it; before
-// that every VAT write returned 500) — only for associations that do VAT.
+// id. Despite being a PUT it only changes the fields sent (the rest stays as it
+// is), and `folder_id` is required. We send only what we manage: name, price and
+// — for associations that do VAT — the VAT (BTW) as `vat_category_id`.
+// Never send `is_archived`: Congressus answers 500 to any update that carries it,
+// even its current value (tested on the live API 2026-12-09); that was why every
+// BTW fix failed. `published`, description and memo are left alone too.
 export async function putCongressusProduct(
   association: AssociationId,
   offerId: number,
@@ -426,60 +428,26 @@ export async function putCongressusProduct(
   const folderId = current.folder?.id ?? current.folder_id;
   if (folderId == null) throw new Error(`Congressus product ${offerId} has no folder`);
 
-  // Resend what we don't manage, so the replace doesn't clear it.
-  const body: Record<string, unknown> = {
-    folder_id: folderId,
-    name: fields.name,
-    price: fields.price,
-    published: current.published ?? true,
-    is_archived: current.is_archived ?? false,
-  };
-  if (current.description != null) body.description = current.description;
-  if (current.memo != null) body.memo = current.memo;
+  const body: Record<string, unknown> = { folder_id: folderId, name: fields.name, price: fields.price };
   const setVat = fields.vat !== undefined && CONFIG[association].vat;
   const wantedVatId = setVat ? await vatCategoryId(association, fields.vat!) : undefined;
   if (setVat) body.vat_category_id = wantedVatId;
 
-  const put = async (b: Record<string, unknown>) => {
-    const r = await congressusFetch(association, `/products/${offerId}`, { method: "PUT", body: JSON.stringify(b) });
-    return { res: r, answer: await r.text() };
-  };
-  let { res, answer } = await put(body);
-  // Congressus answers 500 on some updates (seen 2026-12-09 on every BTW fix). Try
-  // without the free-text fields, then pin down whether the VAT field is what
-  // crashes it, so the error says what to report to Congressus.
-  if (res.status >= 500 && (body.description !== undefined || body.memo !== undefined)) {
-    const { description: _d, memo: _m, ...lean } = body;
-    void _d;
-    void _m;
-    console.warn(`[congressus] product ${offerId}: PUT → ${res.status}; retrying without description/memo`);
-    ({ res, answer } = await put(lean));
-    if (res.ok) {
-      delete body.description;
-      delete body.memo;
-    }
-  }
+  const res = await congressusFetch(association, `/products/${offerId}`, { method: "PUT", body: JSON.stringify(body) });
+  const answer = await res.text();
   if (!res.ok) {
     console.error(`[congressus] product ${offerId}: PUT ${JSON.stringify(body)} → ${res.status} ${answer.slice(0, 300)}`);
-    if (res.status >= 500 && setVat) {
-      const { vat_category_id: _v, description: _d, memo: _m, ...noVat } = body;
-      void _v;
-      void _d;
-      void _m;
-      const probe = await put(noVat);
-      if (probe.res.ok) {
-        throw new Error(
-          `Congressus crashes (HTTP ${res.status}) when vat_category_id=${wantedVatId} is sent for product ${offerId}; ` +
-            `the same update without BTW works (name/price were saved). This is a Congressus bug — report it to their support.`
-        );
-      }
-      throw new Error(
-        `Congressus update product ${offerId} failed: ${res.status} ${answer} — also without BTW (HTTP ${probe.res.status}), so it's not the BTW field.`
-      );
-    }
     throw new Error(`Congressus update product ${offerId} failed: ${res.status} ${answer}`);
   }
   if (!setVat) return;
+
+  // The answer is the updated product — usually that already shows the new VAT.
+  try {
+    const updated = JSON.parse(answer) as CongressusProductDetail;
+    if ((updated.vat_category?.id ?? null) === wantedVatId) return;
+  } catch {
+    // not JSON — check with a GET below
+  }
 
   // Congressus answers 202 (accepted), so check the VAT actually changed — give it
   // a few seconds — and say exactly what it shows if not.

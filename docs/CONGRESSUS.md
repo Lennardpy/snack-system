@@ -89,8 +89,20 @@ So `createCongressusProduct()` creates the product and then re-queries the folde
 to find the real offer id. Using the wrong id silently produces an invoice with
 **empty line items**.
 
-> Also note: `GET /products/{id}` returns 404 for any id, and `page_size` maxes
-> out at **100**.
+> `page_size` maxes out at **100**. (`GET /products/{offerId}` works now; it used
+> to return 404.)
+
+### Updating a product (`PUT /products/{offerId}`)
+Tested on the live API (2026-12-09):
+
+- Despite being a `PUT`, it **only changes the fields you send**; the rest stays.
+  `folder_id` is required. `PATCH` doesn't exist (404).
+- **Sending `is_archived` makes it answer 500** — any value, even the current one.
+  That's why every BTW fix failed before. `putCongressusProduct` therefore sends
+  only `folder_id`, `name`, `price` and, for Stress, `vat_category_id`; it never
+  touches `published`, `is_archived`, description or memo.
+- The 202 answer is the updated product (with `vat_category`), so the VAT change
+  is checked from the answer, with a GET as fallback.
 
 ### Backfilling existing products
 Products created before offer ids were tracked can be matched to the folder by
@@ -192,5 +204,5 @@ as before.
 | `422 page_size` | `page_size > 100` | cap at 100 |
 | Product VAT write → **500** | `vat_category: {…}` / `vat_percentage` aren't writable | send `vat_category_id` (from `GET /vat-categories`) |
 | **429** Too Many Requests | over 180 requests/min or 3000/hour (whole administration) | `congressusFetch` paces and retries — see *Rate limit* |
-| Product `PUT` → **500** (seen 2026-12-09 on every BTW fix) | crash on Congressus's side; the body matches their spec | `putCongressusProduct` retries without description/memo, then once without `vat_category_id`: if that works, the error says Congressus crashes on the BTW field (report to them) |
+| Product `PUT` → **500** | the body contains `is_archived` — Congressus crashes on it, even with the current value (tested live 2026-12-09) | never send `is_archived`; `putCongressusProduct` sends only `folder_id`, `name`, `price` (+ `vat_category_id`) |
 | Product `PATCH` → **404** | products use `PUT`/`DELETE`, not `PATCH` | use `PUT /products/{offerId}` |
