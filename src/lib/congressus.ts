@@ -440,12 +440,43 @@ export async function putCongressusProduct(
   const wantedVatId = setVat ? await vatCategoryId(association, fields.vat!) : undefined;
   if (setVat) body.vat_category_id = wantedVatId;
 
-  const res = await congressusFetch(association, `/products/${offerId}`, {
-    method: "PUT",
-    body: JSON.stringify(body),
-  });
-  const answer = await res.text();
+  const put = async (b: Record<string, unknown>) => {
+    const r = await congressusFetch(association, `/products/${offerId}`, { method: "PUT", body: JSON.stringify(b) });
+    return { res: r, answer: await r.text() };
+  };
+  let { res, answer } = await put(body);
+  // Congressus answers 500 on some updates (seen 2026-12-09 on every BTW fix). Try
+  // without the free-text fields, then pin down whether the VAT field is what
+  // crashes it, so the error says what to report to Congressus.
+  if (res.status >= 500 && (body.description !== undefined || body.memo !== undefined)) {
+    const { description: _d, memo: _m, ...lean } = body;
+    void _d;
+    void _m;
+    console.warn(`[congressus] product ${offerId}: PUT → ${res.status}; retrying without description/memo`);
+    ({ res, answer } = await put(lean));
+    if (res.ok) {
+      delete body.description;
+      delete body.memo;
+    }
+  }
   if (!res.ok) {
+    console.error(`[congressus] product ${offerId}: PUT ${JSON.stringify(body)} → ${res.status} ${answer.slice(0, 300)}`);
+    if (res.status >= 500 && setVat) {
+      const { vat_category_id: _v, description: _d, memo: _m, ...noVat } = body;
+      void _v;
+      void _d;
+      void _m;
+      const probe = await put(noVat);
+      if (probe.res.ok) {
+        throw new Error(
+          `Congressus crashes (HTTP ${res.status}) when vat_category_id=${wantedVatId} is sent for product ${offerId}; ` +
+            `the same update without BTW works (name/price were saved). This is a Congressus bug — report it to their support.`
+        );
+      }
+      throw new Error(
+        `Congressus update product ${offerId} failed: ${res.status} ${answer} — also without BTW (HTTP ${probe.res.status}), so it's not the BTW field.`
+      );
+    }
     throw new Error(`Congressus update product ${offerId} failed: ${res.status} ${answer}`);
   }
   if (!setVat) return;

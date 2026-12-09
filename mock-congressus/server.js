@@ -378,6 +378,14 @@ async function api(t, method, path, q, b, res) {
     if (!p) return send(res, 404, { message: "Not found" });
     if (method === "GET") return send(res, 200, p);
     if (method === "PUT") {
+      // MOCK_PUT_500=vat|text|all: reproduce Congressus's 500 on product updates
+      // carrying vat_category_id / description or memo / anything.
+      const crash = process.env.MOCK_PUT_500;
+      if (
+        crash === "all" ||
+        (crash === "vat" && "vat_category_id" in b) ||
+        (crash === "text" && ("description" in b || "memo" in b))
+      ) return send(res, 500, { code: 500, message: "Internal Server Error" });
       if (hasVatField(b)) return send(res, 500, "Internal Server Error", "text/plain");
       if (badVatId(b)) return send(res, 400, { message: "vat_category_id: Not found" });
       // MOCK_VAT_IGNORED=1: accept vat_category_id but don't apply it.

@@ -192,4 +192,5 @@ as before.
 | `422 page_size` | `page_size > 100` | cap at 100 |
 | Product VAT write → **500** | `vat_category: {…}` / `vat_percentage` aren't writable | send `vat_category_id` (from `GET /vat-categories`) |
 | **429** Too Many Requests | over 180 requests/min or 3000/hour (whole administration) | `congressusFetch` paces and retries — see *Rate limit* |
+| Product `PUT` → **500** (seen 2026-12-09 on every BTW fix) | crash on Congressus's side; the body matches their spec | `putCongressusProduct` retries without description/memo, then once without `vat_category_id`: if that works, the error says Congressus crashes on the BTW field (report to them) |
 | Product `PATCH` → **404** | products use `PUT`/`DELETE`, not `PATCH` | use `PUT /products/{offerId}` |
