@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import type { SbzProduct } from "@/lib/sbz";
 import ExternalTabs from "./ExternalTabs";
 import WallStreet from "./WallStreet";
+import Charity from "./Charity";
 
 interface ProductLite { id: string; name: string; price: number; specialPrice: number | null }
 interface Discount { id: string; productId: string; priceCents: number; product: ProductLite }
@@ -698,6 +699,8 @@ export default function ActivityDetailPage() {
           </ul>
         )}
       </section>
+
+      {!readOnly && <Charity activityId={id} />}
 
       {/* External cards and Wall Street are Stress's (not on Dimensie borrels). */}
       {activity.associationId === "stress" && (

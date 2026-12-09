@@ -7,6 +7,7 @@ import { priceOrder, activityUnitPrice, type OrderItem } from "@/lib/roles";
 import { resolvePayer, samePerson } from "@/lib/memberships";
 import { VAT_RATE } from "@/lib/external";
 import { wallstreetChargePrices } from "@/lib/wallstreet";
+import { isDonationName, levelProduct, atLevel, roleDiscountsAt } from "@/lib/price-level";
 
 // Live order history for an activity. Query: ?activityId=
 export async function GET(req: NextRequest) {
@@ -105,6 +106,7 @@ export async function POST(req: NextRequest) {
     where: { id: { in: [...qtyByProduct.keys()] }, archived: false, associationId: activity.associationId },
     select: {
       id: true,
+      name: true,
       price: true,
       specialPrice: true,
       vatCategory: true,
@@ -126,7 +128,14 @@ export async function POST(req: NextRequest) {
 
   // Validate products, then price the whole order at once: an own-drink-only role
   // (PilsCie) discounts just one unit — the rest of a round is charged normally.
+  // The borrel's price level (src/lib/price-level.ts): drinks × the level's factor,
+  // and above Internal no role discounts. Wall Street drinks keep the market price;
+  // the "Donation" product its own price, never discounted or comped.
+  const level = activity.priceLevel;
   const items: OrderItem[] = [];
+  // Per product: what it would cost at the internal level (for the donation part).
+  const internalById = new Map<string, number>();
+  const donationProduct = new Set<string>();
   for (const [productId, quantity] of qtyByProduct) {
     const product = productById.get(productId);
     if (!product) {
@@ -136,16 +145,34 @@ export async function POST(req: NextRequest) {
       );
     }
     const wsCents = wallstreet?.get(productId);
+    const special = specialMap.get(productId) ?? null;
+    if (isDonationName(product.name)) {
+      donationProduct.add(productId);
+      items.push({ productId, quantity, product, activitySpecialCents: null, free: false, noRoleDiscount: true });
+      continue;
+    }
+    if (wsCents != null) {
+      internalById.set(productId, wsCents);
+      items.push({
+        productId,
+        quantity,
+        product: { ...product, price: wsCents, specialPrice: null },
+        activitySpecialCents: null,
+        free: chargingSelf && product.category.bartenderFree,
+        noRoleDiscount: true,
+      });
+      continue;
+    }
+    internalById.set(productId, activityUnitPrice(product, special));
     items.push({
       productId,
       quantity,
-      product: wsCents != null ? { ...product, price: wsCents, specialPrice: null } : product,
-      // Activity special (if active) > product special > price, then role discounts
-      // (fixed-cent skipped on any special).
-      activitySpecialCents: wsCents != null ? null : specialMap.get(productId) ?? null,
+      // Activity special (if active) > product special > price — at the borrel's
+      // level — then role discounts (fixed-cent skipped on any special).
+      product: levelProduct(product, level),
+      activitySpecialCents: special == null ? null : atLevel(special, level),
       // A bartender-free line is comped to €0 (the association covers listCents).
       free: chargingSelf && product.category.bartenderFree,
-      noRoleDiscount: wsCents != null,
     });
   }
   const itemById = new Map(items.map((it) => [it.productId, it]));
@@ -153,18 +180,26 @@ export async function POST(req: NextRequest) {
   // Snapshots for budget/discount reporting at close: the normal list price and
   // the activity drink-special price that applied (null if no activity special);
   // and for Stress's monthly invoice to Dimensie: the price before role discounts
-  // and bartender comps, and the drink's VAT rate.
-  const lineData = priceOrder(items, payer.roles).map((part) => {
+  // and bartender comps, and the drink's VAT rate. Charity mode: the donation part.
+  const roles = roleDiscountsAt(level) ? payer.roles : [];
+  const lineData = priceOrder(items, roles).map((part) => {
     const it = itemById.get(part.productId)!;
+    const raw = productById.get(part.productId)!;
+    const donationCents = donationProduct.has(part.productId)
+      ? part.unitCents
+      : activity.charityActive
+        ? Math.max(0, part.unitCents - (internalById.get(part.productId) ?? part.unitCents))
+        : 0;
     return {
       productId: part.productId,
       quantity: part.quantity,
       unitCents: part.unitCents,
-      listCents: it.product.price,
+      listCents: raw.price,
       specialCents: it.activitySpecialCents,
       bartenderFree: it.free ?? false,
       baseCents: activityUnitPrice(it.product, it.activitySpecialCents),
-      vatRate: VAT_RATE[productById.get(part.productId)!.vatCategory],
+      vatRate: VAT_RATE[raw.vatCategory],
+      donationCents,
     };
   });
   const totalCents = lineData.reduce((sum, l) => sum + l.unitCents * l.quantity, 0);

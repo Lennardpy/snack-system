@@ -54,15 +54,28 @@ export async function POST(req: NextRequest) {
   const user = await requireBartender();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { name } = await req.json();
+  const { name, date } = await req.json();
   const trimmed = (name ?? "").trim();
   if (!trimmed) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
   }
+  // Optional day (YYYY-MM-DD) to prepare a borrel ahead (not in Alexia, e.g. a
+  // charity borrel); default now. Stored mid-afternoon so it's that day in NL.
+  let when: Date | undefined;
+  if (date !== undefined && date !== null && date !== "") {
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return NextResponse.json({ error: "date must be YYYY-MM-DD" }, { status: 400 });
+    }
+    when = new Date(`${date}T15:00:00Z`);
+    const days = (when.getTime() - Date.now()) / 86_400_000;
+    if (!Number.isFinite(days) || days < -7 || days > 366) {
+      return NextResponse.json({ error: "Pick a date within the next year" }, { status: 400 });
+    }
+  }
 
   // Hosted by the bartender's association (Stress for unscoped admins).
   const activity = await prisma.pppActivity.create({
-    data: { name: trimmed, associationId: posScope(user) ?? "stress" },
+    data: { name: trimmed, associationId: posScope(user) ?? "stress", ...(when ? { date: when } : {}) },
   });
   return NextResponse.json({ activity });
 }

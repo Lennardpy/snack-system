@@ -32,6 +32,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       joint: activity.joint,
       discountsActive: activity.discountsActive,
       discounts: activity.discounts, // [{ productId, priceCents }]
+      priceLevel: activity.priceLevel,
+      charityActive: activity.charityActive,
+      charityName: activity.charityName,
     },
   });
 }

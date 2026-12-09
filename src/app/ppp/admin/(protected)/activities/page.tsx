@@ -61,20 +61,29 @@ export default function AdminActivitiesPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [actingId, setActingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [newDate, setNewDate] = useState("");
+  const [syncing, setSyncing] = useState(false);
   // SumUp card revenue fetched on this page for borrels not saved yet (the fetch
   // saves past ones, so next time they come with the list).
   const [sumupFetched, setSumupFetched] = useState<Record<string, number | "loading" | "n/a">>({});
   const sumupRequested = useRef(new Set<string>());
 
+  // Import newly-scheduled borrels from Alexia. Says why when it fails; `manual`
+  // (the button) also reports when there was nothing new.
+  async function syncAlexia(manual: boolean) {
+    const sync: { imported?: number; found?: number; error?: string } = await fetch("/api/ppp/alexia/sync", { method: "POST" })
+      .then((r) => (r.ok ? r.json() : { error: `Sync failed (HTTP ${r.status})` }))
+      .catch(() => ({ error: "Sync failed (no connection)" }));
+    if (sync.error) setNotice(`Alexia sync failed — ${sync.error}`);
+    else if ((sync.imported ?? 0) > 0) setNotice(`Imported ${sync.imported} new borrel${sync.imported === 1 ? "" : "s"} from Alexia.`);
+    else if (manual) setNotice(`Alexia is up to date (${sync.found ?? 0} upcoming Stress/Dimensie borrel${sync.found === 1 ? "" : "s"} there).`);
+    return sync;
+  }
+
   async function load() {
     // Import any newly-scheduled Stress borrels from Alexia first, so they appear
     // here for the admin to pre-set specials on (fail-soft).
-    const sync = await fetch("/api/ppp/alexia/sync", { method: "POST" })
-      .then((r) => (r.ok ? r.json() : { imported: 0 }))
-      .catch(() => ({ imported: 0 }));
-    if (sync.imported > 0) {
-      setNotice(`Imported ${sync.imported} new borrel${sync.imported === 1 ? "" : "s"} from Alexia.`);
-    }
+    await syncAlexia(false);
     const res = await fetch("/api/admin/ppp/activities");
     if (res.ok) {
       const list: Activity[] = (await res.json()).activities;
@@ -173,11 +182,12 @@ export default function AdminActivitiesPage() {
     const res = await fetch("/api/ppp/activities", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: n }),
+      body: JSON.stringify({ name: n, date: newDate || undefined }),
     });
     setBusy(false);
     if (res.ok) {
       setName("");
+      setNewDate("");
       load();
     } else {
       setError((await res.json()).error ?? "Could not create activity");
@@ -263,12 +273,33 @@ export default function AdminActivitiesPage() {
           placeholder="New activity (e.g. Borrel 28 jun)"
           className="w-72 rounded-lg bg-gray-800 px-4 py-2.5 outline-none focus:ring-2 focus:ring-amber-500"
         />
+        <input
+          type="date"
+          value={newDate}
+          onChange={(e) => setNewDate(e.target.value)}
+          title="Day of the activity (empty = today)"
+          className="rounded-lg bg-gray-800 px-3 py-2.5 text-gray-200 outline-none focus:ring-2 focus:ring-amber-500"
+        />
         <button
           type="submit"
           disabled={busy || !name.trim()}
           className="rounded-xl bg-amber-600 px-5 py-2.5 font-semibold transition-colors hover:bg-amber-500 disabled:opacity-40"
         >
           {busy ? "Creating…" : "Create activity"}
+        </button>
+        <button
+          type="button"
+          onClick={async () => {
+            setSyncing(true);
+            const r = await syncAlexia(true);
+            if ((r.imported ?? 0) > 0) await load();
+            setSyncing(false);
+          }}
+          disabled={syncing}
+          className="rounded-xl bg-gray-800 px-4 py-2.5 text-sm text-gray-200 hover:bg-gray-700 disabled:opacity-40"
+          title="Import newly scheduled Stress/Dimensie borrels from Alexia"
+        >
+          {syncing ? "Syncing…" : "↻ Sync from Alexia"}
         </button>
       </form>
       {error && <p className="mb-4 text-sm text-red-400">{error}</p>}

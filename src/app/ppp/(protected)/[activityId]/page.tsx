@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useCardReader } from "@/lib/useCardReader";
 import { activityDiscountedUnitPrice, activityUnitPrice, formatRoleDiscount, priceOrder } from "@/lib/roles";
+import { atLevel, isDonationName, levelProduct, roleDiscountsAt, PRICE_LEVELS, type PriceLevel } from "@/lib/price-level";
 
 interface Product {
   id: string;
@@ -23,6 +24,9 @@ interface Activity {
   joint: boolean;
   discountsActive: boolean;
   discounts: { productId: string; priceCents: number }[];
+  priceLevel: PriceLevel;
+  charityActive: boolean;
+  charityName: string | null;
 }
 
 interface HistoryInvoice {
@@ -109,14 +113,21 @@ export default function PosPage() {
   const wsPrevRef = useRef<{ tickIndex: number; prices: Map<string, number> } | null>(null);
   // Wall Street drinks are priced at the market price (it replaces the price and
   // any borrel special). External cards keep the normal internal prices.
+  // The borrel's price level scales every other drink for members (not external
+  // cards, not the "Donation" product) — the same rules as the server.
+  const priceLevel = activity?.priceLevel ?? "INTERNAL";
   const products = useMemo(
     () =>
-      ws && member.kind !== "external"
-        ? rawProducts.map((p) =>
-            ws.prices.has(p.id) ? { ...p, price: ws.prices.get(p.id)!, specialPrice: null } : p
-          )
-        : rawProducts,
-    [rawProducts, ws, member.kind]
+      member.kind === "external"
+        ? rawProducts
+        : rawProducts.map((p) =>
+            ws?.prices.has(p.id)
+              ? { ...p, price: ws.prices.get(p.id)!, specialPrice: null }
+              : isDonationName(p.name)
+                ? p
+                : levelProduct(p, priceLevel)
+          ),
+    [rawProducts, ws, member.kind, priceLevel]
   );
   const [tab, setTab] = useState<"cart" | "history">("cart");
   // On phones the products grid and the cart don't fit side-by-side, so we show
@@ -190,7 +201,7 @@ export default function PosPage() {
   // Activity drink specials, keyed by product (only when discounts are active).
   const discountsActive = activity?.discountsActive ?? false;
   const specialMap = useMemo(
-    () => new Map((activity?.discounts ?? []).map((d) => [d.productId, d.priceCents])),
+    () => new Map((activity?.discounts ?? []).map((d) => [d.productId, atLevel(d.priceCents, activity?.priceLevel)])),
     [activity]
   );
   const specialFor = useCallback(
@@ -474,7 +485,8 @@ export default function PosPage() {
         .filter((l): l is { product: Product; qty: number } => !!l.product),
     [cart, productById]
   );
-  const memberRoles = member.kind === "found" ? member.roles : [];
+  // Above the internal price level role discounts are off (as on the server).
+  const memberRoles = member.kind === "found" && roleDiscountsAt(priceLevel) ? member.roles : [];
   // External cards are charged the internal selling price (no borrel specials or
   // role discounts); the board picks the invoice price level afterwards.
   const isExternal = member.kind === "external";
@@ -486,7 +498,7 @@ export default function PosPage() {
   // categories when charging their OWN card.
   const chargingSelf = member.kind === "found" && selfMemberIds.includes(member.id);
   const isFreeForBartender = useCallback(
-    (p: Product) => chargingSelf && p.category.bartenderFree,
+    (p: Product) => chargingSelf && p.category.bartenderFree && !isDonationName(p.name),
     [chargingSelf]
   );
   // Price the whole cart the way the server will: bartender-free drinks are €0, and
@@ -500,8 +512,8 @@ export default function PosPage() {
         product: l.product,
         activitySpecialCents: cartSpecialFor(l.product.id),
         free: isFreeForBartender(l.product),
-        // Wall Street drinks: the market price, no role discounts (as the server).
-        noRoleDiscount: !isExternal && !!ws?.prices.has(l.product.id),
+        // Wall Street drinks and the Donation product: no role discounts (as the server).
+        noRoleDiscount: (!isExternal && !!ws?.prices.has(l.product.id)) || isDonationName(l.product.name),
       })),
       memberRoles
     );
@@ -664,6 +676,24 @@ export default function PosPage() {
             >
               {ws.crash ? "💥 CRASH" : "📈 Wall Street"}
             </a>
+          )}
+          {activity?.charityActive && (
+            <a
+              href="/charity"
+              target="_blank"
+              className="rounded-full bg-pink-600 px-3 py-1.5 text-sm font-bold text-white"
+              title="Charity borrel — what members pay above the internal price is donated. Opens the public screen."
+            >
+              ♥ {activity.charityName || "Charity"}
+            </a>
+          )}
+          {priceLevel !== "INTERNAL" && (
+            <span
+              className="rounded-full bg-sky-700 px-3 py-1.5 text-sm font-semibold text-white"
+              title="Members pay this price level; role discounts are off at this borrel"
+            >
+              {PRICE_LEVELS.find((l) => l.value === priceLevel)?.label ?? priceLevel} prices
+            </span>
           )}
           {/* Specials toggle — bartenders flip this off when a special runs out. */}
           {specialMap.size > 0 && (
@@ -948,6 +978,11 @@ export default function PosPage() {
                             {r.name} — {r.discountPercent >= 100 ? "drinks free" : formatRoleDiscount(r)}
                           </span>
                         ))}
+                        {!roleDiscountsAt(priceLevel) && (
+                          <span className="rounded-lg bg-gray-800 px-2 py-1 text-xs text-gray-400">
+                            not at this borrel ({PRICE_LEVELS.find((l) => l.value === priceLevel)?.label} prices)
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>

@@ -224,6 +224,34 @@ Drink prices that move with demand, for a borrel game.
    chosen moment.
 5. **■ Stop** at the end: normal prices again. (Closing the activity also stops it.)
 
+## Price levels & charity borrels (bar)
+
+**Activities → Details / P&L → Price level & charity.**
+
+- **Price level for members:** Internal (normal), Internal + 10% (×1.1), Tussen
+  (×1.5) or External (×2). Every drink and every special costs that much more for
+  members at this borrel, from the moment you change it. Above Internal, **role
+  discounts are off**: Board, PilsCie etc. pay the level price like everyone else.
+  The POS shows the level in its header and notes it under the member's roles.
+  Wall Street drinks keep their market price; external cards keep their own tab level.
+- **♥ Start charity:** enter the charity's name and an optional goal, then start.
+  It switches the borrel to External prices (unless you already chose another
+  level) and adds a **€1 Donation** product to the POS (category *Charity*, 0%
+  BTW, also created in Congressus so it shows on invoices). Members can tap it as
+  often as they like.
+- **What counts as donated:** everything members pay above the internal price,
+  every Donation sold, and card payments in SumUp: items called **Donation**, plus
+  what card payers paid above the internal price for a drink (matched by drink
+  name). So for card payers, also **raise the prices in the SumUp app** and add a
+  €1 item called exactly **Donation** there. SumUp names that match no drink here
+  are listed as "not counted".
+- Put **ppp.51vo.nl/charity** on a screen at the bar (no login): the charity, the
+  total raised (counting up live), the goal bar, and the split members / donations
+  / card. It shows the open charity borrel, and its final total for two days after.
+- **■ Stop charity** stops counting new orders as donations (what's raised stays).
+- A borrel that isn't in Alexia (yet) can be prepared ahead: **Activities** →
+  name + **day** → **Create activity**.
+
 ## External cards (bar)
 
 For external parties at a borrel: give them an **external card** — a bar card not

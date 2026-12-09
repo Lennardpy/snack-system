@@ -42,11 +42,13 @@ export interface AlexiaEvent {
 }
 
 // Fetch upcoming (+ ongoing) borrels of Stress and Dimensie, soonest first.
-export async function fetchAlexiaEvents(): Promise<AlexiaEvent[]> {
+// Fail-soft for the caller (PPP keeps working), but the reason is logged and
+// returned so the admin can see why nothing came in.
+export async function fetchAlexiaEventsResult(): Promise<{ events: AlexiaEvent[]; error?: string }> {
   try {
     const res = await fetch(ALEXIA_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "User-Agent": "PPP (Stress bar system)" },
       body: JSON.stringify({
         jsonrpc: "2.0",
         method: "event.upcoming_list",
@@ -56,10 +58,19 @@ export async function fetchAlexiaEvents(): Promise<AlexiaEvent[]> {
       // Don't let a slow third party hang the page.
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return [];
-    const body = (await res.json()) as { result?: AlexiaRawEvent[] };
-    const events = body.result ?? [];
-    return events
+    if (!res.ok) {
+      const text = res.headers.get("content-type")?.includes("html") ? "" : (await res.text().catch(() => "")).trim().slice(0, 200);
+      const error = `Alexia answered HTTP ${res.status}${text ? `: ${text}` : ""}`;
+      console.error(`[alexia] ${error}`);
+      return { events: [], error };
+    }
+    const body = (await res.json()) as { result?: AlexiaRawEvent[]; error?: { message?: string } };
+    if (!Array.isArray(body.result)) {
+      const error = `Alexia returned no event list${body.error?.message ? `: ${body.error.message}` : ""}`;
+      console.error(`[alexia] ${error}`);
+      return { events: [], error };
+    }
+    const events = body.result
       .filter((e) => e.organizer in ORGANIZERS)
       .map((e) => ({
         associationId: ORGANIZERS[e.organizer],
@@ -69,9 +80,17 @@ export async function fetchAlexiaEvents(): Promise<AlexiaEvent[]> {
         locations: e.locations ?? [],
       }))
       .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-  } catch {
-    return [];
+    return { events };
+  } catch (err) {
+    const e = err as Error & { cause?: { code?: string; message?: string } };
+    const error = `Can't reach Alexia (${ALEXIA_URL}): ${e.name === "TimeoutError" ? "timed out after 8 s" : e.cause?.code ?? e.cause?.message ?? e.message}`;
+    console.error(`[alexia] ${error}`);
+    return { events: [], error };
   }
+}
+
+export async function fetchAlexiaEvents(): Promise<AlexiaEvent[]> {
+  return (await fetchAlexiaEventsResult()).events;
 }
 
 // Alexia events have no stable id, so an imported borrel is matched to a PPP

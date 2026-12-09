@@ -375,6 +375,37 @@ public board **`/wallstreet`** (snacks.51vo.nl/wallstreet) for a screen at the b
   a crash banner. Shows "The market is closed" when nothing runs and starts by itself.
   Polls `GET /api/wallstreet` every 3 s.
 
+## Price levels & charity mode
+
+`src/lib/price-level.ts` (shared by the POS and `POST /api/ppp/invoices`, so the
+screen and the bill agree), `src/lib/charity.ts`.
+
+- **`PppActivity.priceLevel`** (`ExternalPriceLevel`: INTERNAL ×1, INTERNAL_PLUS_10
+  ×1.1, TUSSEN ×1.5, EXTERNAL ×2). Members pay `round(price × factor)` — product
+  price, product special and borrel special alike. Above INTERNAL **no role
+  discounts** (`roleDiscountsAt`). Exceptions: Wall Street drinks (market price) and
+  the **Donation** product (by name, `isDonationName`: own price, no role
+  discount, never bartender-free). External cards are unaffected (own tab level).
+  Line snapshots: `listCents` = the raw price, `baseCents` = the levelled price.
+- **Charity** — `charityActive`, `charityName`, `charityGoalCents`. Each order line
+  snapshots **`PppInvoiceLine.donationCents`** (per unit): for Donation all of
+  `unitCents`; with charity on, `unitCents −` the internal price (`activityUnitPrice`
+  of the raw drink and borrel special), at least 0; otherwise 0.
+- **Totals** (`charityTotals`): members' markup + Donation products (from the
+  lines) + **SumUp** (Stress borrels): items named Donation + per drink
+  `revenue − quantity × internal price` (matched by name to the host's drinks,
+  internal = `specialPrice ?? price`, at least 0). The live SumUp read is cached 60 s.
+- **Starting charity** sets EXTERNAL when the level is INTERNAL and calls
+  `ensureDonationProduct` (creates/publishes "Donation", €1, ZERO VAT, category
+  "Charity" sorted first; for Stress also in Congressus).
+- **Public screen** `/charity` (PPP domain, no login) polls `GET /api/charity`
+  (rate-limited, names and amounts only): the open charity borrel, else the latest
+  one of the last two days.
+- Admin: `GET/PATCH /api/admin/ppp/activities/[id]/charity`
+  `{ priceLevel?, charityActive?, charityName?, charityGoalCents?, createDonationProduct? }`.
+- `POST /api/ppp/activities` takes an optional `date` (YYYY-MM-DD) to prepare a
+  borrel that isn't in Alexia.
+
 ## External cards
 
 An **external card** (`ExternalCard`) is a bar card that isn't linked to any member,
@@ -503,7 +534,12 @@ can prepare specials in advance. Logic in `src/lib/alexia.ts`.
   **and** when an admin opens **Admin → PPP → Activities**, so new borrels appear
   automatically and the admin can pre-set specials on future ones.
 - **Idempotent + fail-soft** — re-syncing creates nothing new; any Alexia
-  error/timeout just yields no import and PPP keeps working.
+  error/timeout just yields no import and PPP keeps working. The reason is logged
+  (`[alexia] …`) and returned as `{ error }`, and the admin **Activities** page
+  shows it ("Alexia sync failed — …"). **↻ Sync from Alexia** there runs it on demand.
+- **One at a time** — the sync takes a Postgres advisory lock
+  (`pg_advisory_xact_lock`), so the POS and the admin page syncing at the same
+  moment can't both create the same borrel (that made duplicates before).
 - **Caveat** — because matching is name + day, **renaming** an auto-imported
   activity makes the next sync re-create the original (a duplicate). A stable Alexia
   reference field would need a schema change.

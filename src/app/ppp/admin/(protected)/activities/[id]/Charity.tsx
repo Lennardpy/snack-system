@@ -1,0 +1,248 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { PRICE_LEVELS, type PriceLevel } from "@/lib/price-level";
+
+// Price level + charity mode for this borrel. The price level scales what members
+// pay (role discounts off above Internal). Charity mode counts what's paid above
+// the internal price as a donation, plus "Donation" products and the SumUp card
+// markup. The public screen is at /charity.
+
+interface Settings {
+  associationId: string;
+  priceLevel: PriceLevel;
+  charityActive: boolean;
+  charityName: string | null;
+  charityGoalCents: number | null;
+}
+interface Totals {
+  totalCents: number;
+  membersCents: number;
+  donationProductCents: number;
+  donationProductCount: number;
+  cardCents: number;
+  cardMarkupCents: number;
+  cardDonationCents: number;
+  cardAvailable: boolean;
+  cardUnmatched: string[];
+}
+
+const euro = (c: number) => `€${(c / 100).toFixed(2)}`;
+
+export default function Charity({ activityId }: { activityId: string }) {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [totals, setTotals] = useState<Totals | null>(null);
+  const [donationProduct, setDonationProduct] = useState<{ published: boolean } | null>(null);
+  const [form, setForm] = useState({ name: "", goal: "" });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [open, setOpen] = useState(false);
+
+  const load = useCallback(
+    async (resetForm = false) => {
+      const res = await fetch(`/api/admin/ppp/activities/${activityId}/charity`);
+      if (!res.ok) return;
+      const d = await res.json();
+      setSettings(d.settings);
+      setTotals(d.totals);
+      setDonationProduct(d.donationProduct);
+      if (resetForm) {
+        setForm({
+          name: d.settings.charityName ?? "",
+          goal: d.settings.charityGoalCents ? String(d.settings.charityGoalCents / 100) : "",
+        });
+        if (d.settings.charityActive || d.settings.priceLevel !== "INTERNAL") setOpen(true);
+      }
+    },
+    [activityId]
+  );
+  useEffect(() => {
+    load(true);
+  }, [load]);
+  // Live totals while charity mode is on.
+  useEffect(() => {
+    if (!settings?.charityActive) return;
+    const t = setInterval(() => load(), 30_000);
+    return () => clearInterval(t);
+  }, [settings?.charityActive, load]);
+
+  async function patch(body: Record<string, unknown>) {
+    setBusy(true);
+    setMessage("");
+    const res = await fetch(`/api/admin/ppp/activities/${activityId}/charity`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).catch(() => null);
+    const d = res ? await res.json().catch(() => ({})) : {};
+    if (!res?.ok) setMessage(d.error ?? "Saving failed");
+    else if (d.warning) setMessage(d.warning);
+    await load();
+    setBusy(false);
+  }
+
+  const details = () => ({
+    charityName: form.name,
+    charityGoalCents: form.goal.trim() ? Math.round(Number(form.goal.replace(",", ".")) * 100) : null,
+  });
+
+  if (!settings) return null;
+  const on = settings.charityActive;
+  const level = PRICE_LEVELS.find((l) => l.value === settings.priceLevel);
+
+  return (
+    <section
+      className={`mb-6 max-w-5xl rounded-2xl border p-6 ${on ? "border-pink-700/60 bg-pink-950/20" : "border-gray-800 bg-gray-900"}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="flex cursor-pointer items-center gap-2 text-lg font-semibold" onClick={() => setOpen((o) => !o)}>
+          Price level &amp; charity
+          <span className="text-sm font-normal text-gray-500">{open ? "▴ hide" : "▾ show"}</span>
+          <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 text-xs font-medium text-sky-300">{level?.label}</span>
+          {on && (
+            <span className="rounded-full bg-pink-500/20 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-pink-300">
+              ♥ {euro(totals?.totalCents ?? 0)} raised
+            </span>
+          )}
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <a href="/charity" target="_blank" className="rounded-lg bg-gray-800 px-3 py-2 text-sm text-gray-200 hover:bg-gray-700">
+            Open screen ↗
+          </a>
+          {on ? (
+            <button
+              onClick={() => confirm("Stop charity mode? Orders from now on no longer count as donations.") && patch({ charityActive: false })}
+              disabled={busy}
+              className="rounded-lg bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-200 hover:bg-gray-700 disabled:opacity-40"
+            >
+              ■ Stop charity
+            </button>
+          ) : (
+            <button
+              onClick={() =>
+                patch({
+                  ...details(),
+                  charityActive: true,
+                  // A charity borrel charges external prices unless another level is set.
+                  ...(settings.priceLevel === "INTERNAL" ? { priceLevel: "EXTERNAL" } : {}),
+                  createDonationProduct: true,
+                })
+              }
+              disabled={busy}
+              className="rounded-lg bg-pink-600 px-4 py-2 text-sm font-semibold text-white hover:bg-pink-500 disabled:opacity-40"
+            >
+              ♥ Start charity
+            </button>
+          )}
+        </div>
+      </div>
+
+      {open && (
+        <>
+          <p className="mb-4 mt-1 text-sm text-gray-500">
+            Members pay every drink (and special) × the price level. Above Internal, role discounts (Board, PilsCie, …)
+            don&apos;t apply — everyone pays the level price. Wall Street drinks and the €1 <b>Donation</b> product keep
+            their own price; external cards keep their own tab level. In charity mode what members pay above the
+            internal price is donated, plus every Donation sold, plus card payments in SumUp: items named
+            &quot;Donation&quot; and what card payers paid above the internal price (matched by drink name — set the
+            charity prices in the SumUp app too). Show{" "}
+            <a href="/charity" target="_blank" className="text-pink-400 hover:underline">ppp.51vo.nl/charity</a> on a screen.
+          </p>
+
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="text-sm text-gray-400">Price level for members:</span>
+            {PRICE_LEVELS.map((l) => (
+              <button
+                key={l.value}
+                onClick={() =>
+                  l.value !== settings.priceLevel &&
+                  confirm(`Charge members ${l.label} prices at this borrel from now on?`) &&
+                  patch({ priceLevel: l.value })
+                }
+                disabled={busy}
+                className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
+                  l.value === settings.priceLevel ? "bg-sky-600 text-white" : "bg-gray-800 text-gray-300 hover:bg-gray-700"
+                }`}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <label className="text-sm text-gray-400">
+              Charity
+              <input
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="e.g. KWF"
+                maxLength={100}
+                className="mt-1 block w-56 rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-white"
+              />
+            </label>
+            <label className="text-sm text-gray-400">
+              Goal (€, optional)
+              <input
+                value={form.goal}
+                onChange={(e) => setForm({ ...form, goal: e.target.value })}
+                inputMode="decimal"
+                placeholder="500"
+                className="mt-1 block w-32 rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-white"
+              />
+            </label>
+            <button
+              onClick={() => patch(details())}
+              disabled={busy}
+              className="rounded-lg bg-gray-800 px-3 py-2 text-sm text-gray-200 hover:bg-gray-700 disabled:opacity-40"
+            >
+              Save
+            </button>
+          </div>
+
+          <div className="mb-2 text-sm">
+            {donationProduct?.published ? (
+              <span className="text-gray-400">✓ The €1 Donation product is on the POS.</span>
+            ) : (
+              <button
+                onClick={() => patch({ createDonationProduct: true })}
+                disabled={busy}
+                className="rounded-lg bg-gray-800 px-3 py-1.5 text-gray-200 hover:bg-gray-700 disabled:opacity-40"
+              >
+                {donationProduct ? "Publish the Donation product" : "Add the €1 Donation product"}
+              </button>
+            )}
+          </div>
+
+          {totals && (on || totals.totalCents > 0) && (
+            <div className="mt-4 grid gap-3 sm:grid-cols-4">
+              <Stat label="Raised" value={euro(totals.totalCents)} strong />
+              <Stat label="Members (above internal)" value={euro(totals.membersCents)} />
+              <Stat label={`Donations (${totals.donationProductCount}×)`} value={euro(totals.donationProductCents)} />
+              <Stat
+                label="Card (SumUp)"
+                value={totals.cardAvailable ? euro(totals.cardCents) : "unavailable"}
+                hint={totals.cardAvailable ? `${euro(totals.cardDonationCents)} donations + ${euro(totals.cardMarkupCents)} markup` : undefined}
+              />
+            </div>
+          )}
+          {totals && totals.cardUnmatched.length > 0 && (
+            <p className="mt-2 text-xs text-amber-400">
+              Not counted (no drink with that name here): {totals.cardUnmatched.join(", ")}
+            </p>
+          )}
+          {message && <p className="mt-3 text-sm text-amber-400">{message}</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Stat({ label, value, hint, strong }: { label: string; value: string; hint?: string; strong?: boolean }) {
+  return (
+    <div className="rounded-xl bg-gray-800/60 p-3">
+      <div className="text-xs text-gray-400">{label}</div>
+      <div className={`tabular-nums ${strong ? "text-2xl font-bold text-pink-300" : "text-lg font-semibold"}`}>{value}</div>
+      {hint && <div className="text-xs text-gray-500">{hint}</div>}
+    </div>
+  );
+}

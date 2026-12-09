@@ -385,6 +385,18 @@ model PppActivity {
   wallstreetProductIds String[]  @default([])
   wallstreetCrashUntil DateTime? // "market crash": every drink at the floor until then
   wallstreetTicks      PppWallstreetTick[]
+
+  // Price level for members at this borrel (src/lib/price-level.ts): every drink's
+  // price (and special) × the level's factor. Above INTERNAL, role discounts are
+  // off — everyone pays the level price. Wall Street drinks and the "Donation"
+  // product keep their own price.
+  priceLevel ExternalPriceLevel @default(INTERNAL)
+  // Charity mode: while on, what members pay above the internal price counts as a
+  // donation (snapshotted per order line), plus "Donation" product sales and the
+  // SumUp card markup. Shown on the public /charity screen.
+  charityActive    Boolean @default(false)
+  charityName      String?
+  charityGoalCents Int?
 }
 
 // One Wall Street price update. `index` = whole ticks since wallstreetStartedAt,
@@ -535,6 +547,9 @@ model PppInvoiceLine {
   // Dimensie for a Dimensie member's drink at a joint borrel. Null on old rows.
   baseCents Int?
   vatRate   Int? // 0, 9 or 21 — the drink's VAT at sale time. Null on old rows.
+  // Per unit: the part of unitCents that is a donation (charity mode: what's paid
+  // above the internal price; a "Donation" product: all of it). 0 otherwise.
+  donationCents Int @default(0)
 
   invoiceId String
   invoice   PppInvoice @relation(fields: [invoiceId], references: [id])
