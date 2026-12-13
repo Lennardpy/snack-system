@@ -85,18 +85,18 @@ function headers(association: AssociationId) {
 
 // ── Rate limit ────────────────────────────────────────────────────────────────
 //
-// Congressus allows 180 requests a minute and 3000 an hour per administration,
-// shared by all its API keys (enforced since 2026-12-05); over that it answers 429
-// with Retry-After. Every call here goes through congressusFetch, which:
-//  - spaces requests to stay under 150/min and 2700/h per association (headroom
+// Congressus allows 360 requests a minute and 10000 an hour per administration
+// (sliding window, since 2026-12-10), shared by all its API keys; over that it
+// answers 429 with Retry-After. Every call here goes through congressusFetch, which:
+//  - spaces requests to stay under 300/min and 9000/h per association (headroom
 //    for other tools using the same administration),
 //  - pauses until X-RateLimit-Reset when X-RateLimit-Remaining runs low,
 //  - on 429 waits Retry-After and tries again (a 429 means nothing was done, so
 //    retrying a POST is safe — no duplicate invoices).
 // Waits are capped: a call that would have to wait longer fails with a clear error.
 
-const PER_MINUTE = 150;
-const PER_HOUR = 2700;
+const PER_MINUTE = 300;
+const PER_HOUR = 9000;
 const MAX_WAIT_MS = 3 * 60_000;
 const MAX_429_RETRIES = 4;
 
@@ -134,7 +134,7 @@ function takeSlot(association: AssociationId, deadline: number): Promise<void> {
       if (until > deadline) {
         const mins = Math.ceil((until - now) / 60_000);
         throw new CongressusRateLimitError(
-          `Congressus (${association}) rate limit reached (180 requests/min, 3000/hour) — try again in about ${mins} minute${mins === 1 ? "" : "s"}.`
+          `Congressus (${association}) rate limit reached (360 requests/min, 10000/hour) — try again in about ${mins} minute${mins === 1 ? "" : "s"}.`
         );
       }
       await sleep(until - now);
@@ -255,7 +255,7 @@ export function studentNumberOf(data: unknown, fieldName?: string): string | nul
   return null;
 }
 
-function bankDetailsOf(association: AssociationId, m: CongressusMember): MemberBankDetails {
+export function bankDetailsOf(association: AssociationId, m: CongressusMember): MemberBankDetails {
   const clean = (v: string | null | undefined) => (v ? v.replace(/\s+/g, "").toUpperCase() : null) || null;
   return {
     iban: clean(m.bank_account?.iban),
@@ -289,6 +289,20 @@ export async function fetchBankDetails(
     );
   }
   return out;
+}
+
+// One member, full object (with bank_account and custom fields); null when
+// Congressus no longer has them.
+export async function fetchMember(association: AssociationId, id: number): Promise<CongressusMember | null> {
+  const res = await congressusFetch(association, `/members/${id}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Congressus (${association}) /members/${id} failed: ${res.status}`);
+  return (await res.json()) as CongressusMember;
+}
+
+// Whether a member's current status is one this association syncs.
+export function hasSyncedStatus(association: AssociationId, m: CongressusMember): boolean {
+  return m.status?.id != null && CONFIG[association].memberStatusIds.includes(m.status.id);
 }
 
 // Fetch all members with an allowed status from this association's Congressus,

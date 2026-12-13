@@ -1,0 +1,124 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { isAssociationId, type AssociationId } from "@/lib/associations";
+import {
+  bankDetailsOf,
+  congressusConfig,
+  fetchMember,
+  hasSyncedStatus,
+  type CongressusMember,
+} from "@/lib/congressus";
+import { removeMembers, upsertMember } from "@/lib/member-sync";
+
+// Congressus member webhook, one URL per association:
+//   https://<site>/api/webhooks/congressus/stress
+//   https://<site>/api/webhooks/congressus/dimensie
+// Registered in that association's Congressus for member_added, member_updated
+// and member_deleted. Each call applies the same rules as the full member sync
+// (src/lib/member-sync.ts) to just the member(s) in it, so the Sync button is
+// only needed as an occasional check. See docs/CONGRESSUS.md → Webhooks.
+//
+// Every call is signed: X-Congressus-Signature = "sha256=" + hex HMAC-SHA256 of
+// "<X-Congressus-Timestamp>.<raw body>" with the webhook's signing secret, kept in
+// CONGRESSUS_WEBHOOK_SECRET (Stress) / CONGRESSUS_WEBHOOK_SECRET_DIMENSIE.
+// Anything but a 200 makes Congressus retry (up to 10 times).
+
+const SECRET_ENV: Record<AssociationId, string> = {
+  stress: "CONGRESSUS_WEBHOOK_SECRET",
+  dimensie: "CONGRESSUS_WEBHOOK_SECRET_DIMENSIE",
+};
+const MAX_AGE_S = 5 * 60;
+
+interface WebhookCall {
+  webhook_id?: number;
+  webhook_event?: string;
+  webhook_event_trigger?: string;
+  created?: string;
+  data?: unknown;
+}
+
+function signatureValid(secret: string, timestamp: string | null, signature: string | null, raw: string): boolean {
+  if (!timestamp || !signature?.startsWith("sha256=")) return false;
+  const ts = Number(timestamp);
+  if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > MAX_AGE_S) return false;
+  const expected = createHmac("sha256", secret).update(`${timestamp}.${raw}`).digest();
+  const given = Buffer.from(signature.slice("sha256=".length), "hex");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+// Congressus checks the URL answers 200 when the webhook is registered.
+export async function GET() {
+  return NextResponse.json({ ok: true });
+}
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ association: string }> }) {
+  const { association } = await params;
+  if (!isAssociationId(association)) return NextResponse.json({ error: "Unknown association" }, { status: 404 });
+
+  const raw = await req.text();
+  let call: WebhookCall;
+  try {
+    call = JSON.parse(raw || "{}");
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  const items = Array.isArray(call.data) ? call.data : call.data ? [call.data] : [];
+
+  const timestamp = req.headers.get("x-congressus-timestamp");
+  const signature = req.headers.get("x-congressus-signature");
+  // An unsigned call that carries nothing (the check when the webhook is
+  // registered) changes nothing, so it just gets its 200.
+  if (!signature && items.length === 0) return NextResponse.json({ ok: true });
+
+  const secret = process.env[SECRET_ENV[association]];
+  if (!secret) {
+    console.error(`[webhook] ${association}: ${SECRET_ENV[association]} is not set — call refused`);
+    return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
+  }
+  if (!signatureValid(secret, timestamp, signature, raw)) {
+    console.warn(`[webhook] ${association}: bad or stale signature — call refused`);
+    return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+  }
+
+  const trigger = call.webhook_event_trigger ?? "";
+  if (!trigger.startsWith("member")) return NextResponse.json({ ok: true, ignored: trigger || "no trigger" });
+
+  try {
+    const results = [];
+    for (const item of items) results.push(await applyMember(association, trigger, item as Partial<CongressusMember>));
+    console.log(`[webhook] ${association} ${trigger}: ${results.join(", ") || "nothing"}`);
+    return NextResponse.json({ ok: true, results });
+  } catch (err) {
+    // 500 → Congressus tries again later.
+    console.error(`[webhook] ${association} ${trigger} failed`, err);
+    return NextResponse.json({ error: "Could not apply the change" }, { status: 500 });
+  }
+}
+
+async function applyMember(association: AssociationId, trigger: string, item: Partial<CongressusMember>): Promise<string> {
+  const id = Number(item?.id);
+  if (!Number.isInteger(id) || id <= 0) return "skipped (no member id)";
+  const remove = async () => {
+    const r = await removeMembers(association, { congressusId: { in: [id] } });
+    return r.deleted ? `${id} deleted` : r.toDeactivate.length ? `${id} deactivated` : `${id} not here`;
+  };
+
+  if (trigger === "member_deleted") return remove();
+
+  // Use the member from the call when it's complete; otherwise (or when the
+  // bank details are needed and missing) read them once from Congressus.
+  const needsBank = congressusConfig(association).billsFromSheet;
+  let m = item as CongressusMember;
+  const complete = m.email !== undefined && m.first_name !== undefined && m.status?.id != null;
+  if (!complete || (needsBank && m.bank_account === undefined)) {
+    const full = await fetchMember(association, id);
+    if (!full) return remove();
+    m = full;
+  }
+
+  // Not (or no longer) a status this association syncs — same as leaving.
+  if (m.deleted || !hasSyncedStatus(association, m)) return remove();
+
+  const r = await upsertMember(association, m, needsBank ? bankDetailsOf(association, m) : undefined);
+  return `${id} ${r.result}`;
+}

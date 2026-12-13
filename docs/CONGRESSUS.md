@@ -26,15 +26,15 @@ and monthly sale-invoices (out). Client code lives in `src/lib/congressus.ts`.
 
 ## Rate limit
 
-Since 2026-12-05 Congressus enforces **180 requests a minute and 3000 an hour per
-administration**, shared by every API key of that administration (so also other
+Since 2026-12-10 Congressus allows **360 requests a minute and 10000 an hour per
+administration** (a sliding window; 180/3000 from 2026-12-05 until then), shared by every API key of that administration (so also other
 tools using Stress's Congressus). Over the limit it answers **429** with
 `Retry-After`; every answer carries `X-RateLimit-Limit/Remaining/Reset`.
 
 All calls go through `congressusFetch` in `src/lib/congressus.ts`, which per
 association:
 
-- spaces requests to at most 150/min and 2700/hour (headroom for other tools),
+- spaces requests to at most 300/min and 9000/hour (headroom for other tools),
 - pauses until `X-RateLimit-Reset` when `X-RateLimit-Remaining` drops to 3,
 - on a 429 waits `Retry-After` and retries (up to 4 times). A 429 means nothing
   was processed, so retrying a `POST /sale-invoices` cannot create a duplicate,
@@ -42,8 +42,8 @@ association:
   have to wait more than 3 minutes for one request.
 
 Effect: the BTW check (one `GET` per linked product) and the month-end export
-(one `POST` per member) no longer fail on 429 — with more than ~150 products or
-members they simply take a little longer (about a minute per 150 requests).
+(one `POST` per member) no longer fail on 429 — with more than ~300 products or
+members they simply take a little longer (about a minute per 300 requests).
 
 ## Members (Congressus → SSS)
 
@@ -69,6 +69,41 @@ name there and get no student number) — stored normalised as `s1234567`
 association that does, `CONGRESSUS_<ASSOC>_STUDENT_NUMBER_FIELD` names the field. Without `MEMBER_DATA_KEY` the sync still
 runs but leaves bank details as they were and says so; if fetching them fails,
 nothing is changed.
+
+### Member webhook (Congressus → SSS, live)
+
+Instead of waiting for the next Sync, each Congressus can send member changes as
+they happen. `POST /api/webhooks/congressus/<association>`
+(`src/app/api/webhooks/congressus/[association]/route.ts`) takes the triggers
+`member_added`, `member_updated` and `member_deleted` and applies the **same rules
+as the full sync** (`src/lib/member-sync.ts`) to just that member:
+
+- added / updated with a synced status → created or updated (Dimensie: bank
+  details and student number too);
+- updated to a status that isn't synced, or `deleted` → removed exactly like the
+  sync's clean-up (deleted without history, otherwise deactivated, cards rehomed);
+- `member_deleted` → removed the same way.
+
+The member in the call is used as is; only when it's incomplete (or Dimensie's
+`bank_account` is missing) is it read once with `GET /members/{id}`. Other triggers
+are answered 200 and ignored. Congressus has **no product webhooks**, so products,
+BTW and invoices stay as they are (we write those, a webhook can't help).
+
+**Security.** Every call must be signed: `X-Congressus-Signature` =
+`sha256=` + hex HMAC-SHA256 of `<X-Congressus-Timestamp>.<raw body>` with the
+webhook's signing secret (constant-time compare, older than 5 minutes refused).
+Secrets: `CONGRESSUS_WEBHOOK_SECRET` (Stress), `CONGRESSUS_WEBHOOK_SECRET_DIMENSIE`.
+Without one, signed calls get 503. Only an unsigned call with no data (the check when
+the webhook is registered) gets a plain 200; `GET` also answers 200.
+
+**Retries.** Any non-200 makes Congressus retry (up to 10 times, growing
+intervals); a database error answers 500 for that reason.
+
+**Setting it up** (per association, in its Congressus — or `POST /webhooks`):
+URL `https://ppp.51vo.nl/api/webhooks/congressus/stress` (or `/dimensie`), events
+Members → `member_added`, `member_updated`, `member_deleted`, a signing secret; put
+that secret in the env var above. Keep using the Sync button now and then as a check
+(it also catches anything a webhook missed).
 
 ## Products (SSS → Congressus)
 
@@ -211,6 +246,6 @@ as before.
 | `GET /products/{id}` → **404** | endpoint not usable with these ids | read products from the folder listing |
 | `422 page_size` | `page_size > 100` | cap at 100 |
 | Product VAT write → **500** | `vat_category: {…}` / `vat_percentage` aren't writable | send `vat_category_id` (from `GET /vat-categories`) |
-| **429** Too Many Requests | over 180 requests/min or 3000/hour (whole administration) | `congressusFetch` paces and retries — see *Rate limit* |
+| **429** Too Many Requests | over 360 requests/min or 10000/hour (whole administration) | `congressusFetch` paces and retries — see *Rate limit* |
 | Product `PUT` → **500** | the body contains `is_archived` — Congressus crashes on it, even with the current value (tested live 2026-12-09) | never send `is_archived`; `putCongressusProduct` sends only `folder_id`, `name`, `price` (+ `vat_category_id`) |
 | Product `PATCH` → **404** | products use `PUT`/`DELETE`, not `PATCH` | use `PUT /products/{offerId}` |
