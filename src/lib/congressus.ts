@@ -196,7 +196,10 @@ export interface CongressusMember {
   last_name: string;
   email: string;
   status: {
+    // In real Congressus answers this is the id of the membership *period*; the
+    // membership type is status_id. (The mock only sends id = the type.)
     id: number;
+    status_id?: number;
     name: string;
     archived: boolean;
     deceased: boolean;
@@ -302,7 +305,13 @@ export async function fetchMember(association: AssociationId, id: number): Promi
 
 // Whether a member's current status is one this association syncs.
 export function hasSyncedStatus(association: AssociationId, m: CongressusMember): boolean {
-  return m.status?.id != null && CONFIG[association].memberStatusIds.includes(m.status.id);
+  const type = memberStatusType(m);
+  return type != null && CONFIG[association].memberStatusIds.includes(type);
+}
+
+// The membership type (e.g. 1845 = Primary) of a member's current status.
+export function memberStatusType(m: Pick<CongressusMember, "status">): number | null {
+  return m.status?.status_id ?? m.status?.id ?? null;
 }
 
 // Fetch all members with an allowed status from this association's Congressus,

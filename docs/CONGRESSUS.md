@@ -84,7 +84,11 @@ as the full sync** (`src/lib/member-sync.ts`) to just that member:
   sync's clean-up (deleted without history, otherwise deactivated, cards rehomed);
 - `member_deleted` → removed the same way.
 
-The member in the call is used as is; only when it's incomplete (or Dimensie's
+**Payload** (seen live 2026-12-14): `{ webhook_id, webhook_event: "member",
+webhook_event_trigger: "member_updated", created, data: { member: {…} } }` — the full
+member, with `bank_account` and `custom_field_data`. Careful: `member.status.id` is the
+id of the membership *period*; the membership type (1845 = Primary …) is
+`status.status_id` (`memberStatusType`). The member in the call is used as is; only when it's incomplete (or Dimensie's
 `bank_account` is missing) is it read once with `GET /members/{id}`. Other triggers
 are answered 200 and ignored. Congressus has **no product webhooks**, so products,
 BTW and invoices stay as they are (we write those, a webhook can't help).

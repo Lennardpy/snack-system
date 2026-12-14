@@ -6,6 +6,7 @@ import {
   congressusConfig,
   fetchMember,
   hasSyncedStatus,
+  memberStatusType,
   type CongressusMember,
 } from "@/lib/congressus";
 import { removeMembers, upsertMember } from "@/lib/member-sync";
@@ -84,7 +85,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ass
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
-  const items = Array.isArray(call.data) ? call.data : call.data ? [call.data] : [];
+  // Congressus sends data: { member: {…} } (seen live 2026-12-14); a list, or the
+  // member itself, is accepted too.
+  const unwrap = (d: unknown) => (d && typeof d === "object" && "member" in d ? (d as { member: unknown }).member : d);
+  const items = (Array.isArray(call.data) ? call.data : call.data ? [call.data] : []).map(unwrap);
 
   const timestamp = req.headers.get("x-congressus-timestamp");
   const signature = req.headers.get("x-congressus-signature");
@@ -138,7 +142,7 @@ async function applyMember(association: AssociationId, trigger: string, item: Pa
   // bank details are needed and missing) read them once from Congressus.
   const needsBank = congressusConfig(association).billsFromSheet;
   let m = item as CongressusMember;
-  const complete = m.email !== undefined && m.first_name !== undefined && m.status?.id != null;
+  const complete = m.email !== undefined && m.first_name !== undefined && memberStatusType(m) != null;
   if (!complete || (needsBank && m.bank_account === undefined)) {
     const full = await fetchMember(association, id);
     if (!full) return remove();
