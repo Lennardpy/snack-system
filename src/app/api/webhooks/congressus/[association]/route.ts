@@ -18,9 +18,14 @@ import { removeMembers, upsertMember } from "@/lib/member-sync";
 // (src/lib/member-sync.ts) to just the member(s) in it, so the Sync button is
 // only needed as an occasional check. See docs/CONGRESSUS.md → Webhooks.
 //
-// Every call is signed: X-Congressus-Signature = "sha256=" + hex HMAC-SHA256 of
-// "<X-Congressus-Timestamp>.<raw body>" with the webhook's signing secret, kept in
-// CONGRESSUS_WEBHOOK_SECRET (Stress) / CONGRESSUS_WEBHOOK_SECRET_DIMENSIE.
+// Every call must prove it comes from Congressus with the secret kept in
+// CONGRESSUS_WEBHOOK_SECRET (Stress) / CONGRESSUS_WEBHOOK_SECRET_DIMENSIE, either
+//  - as a custom header set on the webhook: X-Webhook-Token: <secret>
+//    (what the "New webhook" form in Congressus offers), or
+//  - as Congressus's own signature, when the webhook has a signing secret:
+//    X-Congressus-Signature = "sha256=" + hex HMAC-SHA256 of
+//    "<X-Congressus-Timestamp>.<raw body>" (older than 5 minutes is refused), or
+//  - as the password of its HTTP Basic auth.
 // Anything but a 200 makes Congressus retry (up to 10 times).
 
 const SECRET_ENV: Record<AssociationId, string> = {
@@ -46,6 +51,20 @@ function signatureValid(secret: string, timestamp: string | null, signature: str
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+function sameSecret(given: string | null | undefined, secret: string): boolean {
+  if (!given) return false;
+  const a = createHmac("sha256", "cmp").update(given).digest();
+  const b = createHmac("sha256", "cmp").update(secret).digest();
+  return timingSafeEqual(a, b);
+}
+
+function basicPassword(header: string | null): string | null {
+  if (!header?.toLowerCase().startsWith("basic ")) return null;
+  const decoded = Buffer.from(header.slice(6).trim(), "base64").toString("utf8");
+  const i = decoded.indexOf(":");
+  return i >= 0 ? decoded.slice(i + 1) : decoded;
+}
+
 // Congressus checks the URL answers 200 when the webhook is registered.
 export async function GET() {
   return NextResponse.json({ ok: true });
@@ -66,17 +85,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ass
 
   const timestamp = req.headers.get("x-congressus-timestamp");
   const signature = req.headers.get("x-congressus-signature");
-  // An unsigned call that carries nothing (the check when the webhook is
-  // registered) changes nothing, so it just gets its 200.
-  if (!signature && items.length === 0) return NextResponse.json({ ok: true });
+  const token = req.headers.get("x-webhook-token");
+  const basic = basicPassword(req.headers.get("authorization"));
+  // A call that carries nothing (the check when the webhook is registered)
+  // changes nothing, so it just gets its 200.
+  if (items.length === 0) return NextResponse.json({ ok: true });
 
   const secret = process.env[SECRET_ENV[association]];
   if (!secret) {
     console.error(`[webhook] ${association}: ${SECRET_ENV[association]} is not set — call refused`);
     return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
   }
-  if (!signatureValid(secret, timestamp, signature, raw)) {
-    console.warn(`[webhook] ${association}: bad or stale signature — call refused`);
+  const trusted = signature
+    ? signatureValid(secret, timestamp, signature, raw)
+    : sameSecret(token, secret) || sameSecret(basic, secret);
+  if (!trusted) {
+    console.warn(`[webhook] ${association}: missing, wrong or stale credentials — call refused`);
     return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
   }
 

@@ -89,21 +89,25 @@ The member in the call is used as is; only when it's incomplete (or Dimensie's
 are answered 200 and ignored. Congressus has **no product webhooks**, so products,
 BTW and invoices stay as they are (we write those, a webhook can't help).
 
-**Security.** Every call must be signed: `X-Congressus-Signature` =
-`sha256=` + hex HMAC-SHA256 of `<X-Congressus-Timestamp>.<raw body>` with the
-webhook's signing secret (constant-time compare, older than 5 minutes refused).
-Secrets: `CONGRESSUS_WEBHOOK_SECRET` (Stress), `CONGRESSUS_WEBHOOK_SECRET_DIMENSIE`.
-Without one, signed calls get 503. Only an unsigned call with no data (the check when
-the webhook is registered) gets a plain 200; `GET` also answers 200.
+**Security.** Every call must carry the secret in `CONGRESSUS_WEBHOOK_SECRET`
+(Stress) / `CONGRESSUS_WEBHOOK_SECRET_DIMENSIE`, in one of three ways:
+a custom header `X-Webhook-Token: <secret>` (set in the webhook's *Headers* box),
+the password of the webhook's HTTP Basic auth, or Congressus's signature
+(`X-Congressus-Signature` = `sha256=` + hex HMAC-SHA256 of
+`<X-Congressus-Timestamp>.<raw body>`, older than 5 minutes refused) when the
+webhook has a signing secret. Compared in constant time. Without the env var,
+calls with data get 503; a call with no data (the registration check) and `GET`
+answer 200 and change nothing.
 
 **Retries.** Any non-200 makes Congressus retry (up to 10 times, growing
 intervals); a database error answers 500 for that reason.
 
-**Setting it up** (per association, in its Congressus — or `POST /webhooks`):
-URL `https://ppp.51vo.nl/api/webhooks/congressus/stress` (or `/dimensie`), events
-Members → `member_added`, `member_updated`, `member_deleted`, a signing secret; put
-that secret in the env var above. Keep using the Sync button now and then as a check
-(it also catches anything a webhook missed).
+**Setting it up** (per association, Congressus → Webhooks → New webhook):
+URL `https://ppp.51vo.nl/api/webhooks/congressus/stress` (or `/dimensie`), event
+`member_*` (all member events in one webhook; `member_birthday` is harmless), and in
+*Headers* `{"X-Webhook-Token": "<secret>"}` with a secret from `openssl rand -hex 32`;
+put the same secret in the env var above. Keep using the Sync button now and then
+as a check (it also catches anything a webhook missed).
 
 ## Products (SSS → Congressus)
 

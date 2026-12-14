@@ -151,10 +151,10 @@ unexported (CONFIRMED) orders; `pruneSkipped` is a message when the safety guard
 Congressus fetch fails (nothing changed).
 
 ### `POST /api/webhooks/congressus/{stress|dimensie}`
-Congressus member webhook (no login; signed with the webhook's secret, see
+Congressus member webhook (no login; carries the webhook secret as `X-Webhook-Token`, Basic auth or Congressus signature, see
 `docs/CONGRESSUS.md` → Member webhook). Triggers `member_added` / `member_updated` /
 `member_deleted` apply the sync's rules to that one member. `200 { ok, results }`;
-`401` bad or stale signature; `503` secret not set; `500` on a database error (Congressus
+`401` missing, wrong or stale credentials; `503` secret not set; `500` on a database error (Congressus
 retries). Other triggers: `200 { ok, ignored }`. `GET` answers `200`.
 
 ### `GET /api/admin/products`
