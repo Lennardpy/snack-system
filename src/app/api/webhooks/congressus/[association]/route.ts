@@ -10,16 +10,16 @@ import {
 } from "@/lib/congressus";
 import { removeMembers, upsertMember } from "@/lib/member-sync";
 
-// Congressus member webhook, one URL per association:
-//   https://<site>/api/webhooks/congressus/stress
-//   https://<site>/api/webhooks/congressus/dimensie
-// Registered in that association's Congressus for member_added, member_updated
+// Congressus member webhook — Stress only (we have no webhook access in
+// Dimensie's Congressus; its members come in through the Sync button):
+//   https://ppp.51vo.nl/api/webhooks/congressus/stress
+// Registered in Stress's Congressus for member_added, member_updated
 // and member_deleted. Each call applies the same rules as the full member sync
 // (src/lib/member-sync.ts) to just the member(s) in it, so the Sync button is
 // only needed as an occasional check. See docs/CONGRESSUS.md → Webhooks.
 //
 // Every call must prove it comes from Congressus with the secret kept in
-// CONGRESSUS_WEBHOOK_SECRET (Stress) / CONGRESSUS_WEBHOOK_SECRET_DIMENSIE, either
+// CONGRESSUS_WEBHOOK_SECRET, either
 //  - as a custom header set on the webhook: X-Webhook-Token: <secret>
 //    (what the "New webhook" form in Congressus offers), or
 //  - as Congressus's own signature, when the webhook has a signing secret:
@@ -28,9 +28,9 @@ import { removeMembers, upsertMember } from "@/lib/member-sync";
 //  - as the password of its HTTP Basic auth.
 // Anything but a 200 makes Congressus retry (up to 10 times).
 
-const SECRET_ENV: Record<AssociationId, string> = {
+// Associations with a member webhook, and the env var holding its secret.
+const SECRET_ENV: Partial<Record<AssociationId, string>> = {
   stress: "CONGRESSUS_WEBHOOK_SECRET",
-  dimensie: "CONGRESSUS_WEBHOOK_SECRET_DIMENSIE",
 };
 const MAX_AGE_S = 5 * 60;
 
@@ -72,7 +72,10 @@ export async function GET() {
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ association: string }> }) {
   const { association } = await params;
-  if (!isAssociationId(association)) return NextResponse.json({ error: "Unknown association" }, { status: 404 });
+  if (!isAssociationId(association) || !SECRET_ENV[association]) {
+    return NextResponse.json({ error: "Unknown association" }, { status: 404 });
+  }
+  const secretEnv = SECRET_ENV[association];
 
   const raw = await req.text();
   let call: WebhookCall;
@@ -91,9 +94,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ass
   // changes nothing, so it just gets its 200.
   if (items.length === 0) return NextResponse.json({ ok: true });
 
-  const secret = process.env[SECRET_ENV[association]];
+  const secret = process.env[secretEnv];
   if (!secret) {
-    console.error(`[webhook] ${association}: ${SECRET_ENV[association]} is not set — call refused`);
+    console.error(`[webhook] ${association}: ${secretEnv} is not set — call refused`);
     return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
   }
   const trusted = signature

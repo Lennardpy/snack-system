@@ -72,8 +72,8 @@ nothing is changed.
 
 ### Member webhook (Congressus → SSS, live)
 
-Instead of waiting for the next Sync, each Congressus can send member changes as
-they happen. `POST /api/webhooks/congressus/<association>`
+Instead of waiting for the next Sync, Stress's Congressus sends member changes as
+they happen (Dimensie: no webhook access, so Sync only). `POST /api/webhooks/congressus/stress`
 (`src/app/api/webhooks/congressus/[association]/route.ts`) takes the triggers
 `member_added`, `member_updated` and `member_deleted` and applies the **same rules
 as the full sync** (`src/lib/member-sync.ts`) to just that member:
@@ -89,8 +89,8 @@ The member in the call is used as is; only when it's incomplete (or Dimensie's
 are answered 200 and ignored. Congressus has **no product webhooks**, so products,
 BTW and invoices stay as they are (we write those, a webhook can't help).
 
-**Security.** Every call must carry the secret in `CONGRESSUS_WEBHOOK_SECRET`
-(Stress) / `CONGRESSUS_WEBHOOK_SECRET_DIMENSIE`, in one of three ways:
+**Security.** Every call must carry the secret in `CONGRESSUS_WEBHOOK_SECRET`,
+in one of three ways:
 a custom header `X-Webhook-Token: <secret>` (set in the webhook's *Headers* box),
 the password of the webhook's HTTP Basic auth, or Congressus's signature
 (`X-Congressus-Signature` = `sha256=` + hex HMAC-SHA256 of
@@ -102,8 +102,8 @@ answer 200 and change nothing.
 **Retries.** Any non-200 makes Congressus retry (up to 10 times, growing
 intervals); a database error answers 500 for that reason.
 
-**Setting it up** (per association, Congressus → Webhooks → New webhook):
-URL `https://ppp.51vo.nl/api/webhooks/congressus/stress` (or `/dimensie`), event
+**Setting it up** (Stress's Congressus → Webhooks → New webhook; done 2026-12-14):
+URL `https://ppp.51vo.nl/api/webhooks/congressus/stress`, event
 `member_*` (all member events in one webhook; `member_birthday` is harmless), and in
 *Headers* `{"X-Webhook-Token": "<secret>"}` with a secret from `openssl rand -hex 32`;
 put the same secret in the env var above. Keep using the Sync button now and then
