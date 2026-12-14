@@ -99,9 +99,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ass
     console.error(`[webhook] ${association}: ${secretEnv} is not set — call refused`);
     return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
   }
-  const trusted = signature
-    ? signatureValid(secret, timestamp, signature, raw)
-    : sameSecret(token, secret) || sameSecret(basic, secret);
+  // Any one proof is enough: Congressus may send a signature made with its own
+  // signing key next to our X-Webhook-Token header, so one that doesn't match our
+  // secret mustn't overrule a matching token.
+  const trusted =
+    sameSecret(token, secret) || sameSecret(basic, secret) || signatureValid(secret, timestamp, signature, raw);
   if (!trusted) {
     console.warn(`[webhook] ${association}: missing, wrong or stale credentials — call refused`);
     return NextResponse.json({ error: "Invalid signature" }, { status: 401 });

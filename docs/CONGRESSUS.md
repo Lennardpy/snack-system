@@ -95,7 +95,7 @@ a custom header `X-Webhook-Token: <secret>` (set in the webhook's *Headers* box)
 the password of the webhook's HTTP Basic auth, or Congressus's signature
 (`X-Congressus-Signature` = `sha256=` + hex HMAC-SHA256 of
 `<X-Congressus-Timestamp>.<raw body>`, older than 5 minutes refused) when the
-webhook has a signing secret. Compared in constant time. Without the env var,
+webhook has a signing secret. Any one matching proof is enough (Congressus also signs with its own key, which needn't match). Compared in constant time. Without the env var,
 calls with data get 503; a call with no data (the registration check) and `GET`
 answer 200 and change nothing.
 
