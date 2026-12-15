@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Zilla_Slab, Spectral, Libre_Franklin } from "next/font/google";
+import { Big_Shoulders, Libre_Franklin } from "next/font/google";
 import Screen from "./Screen";
 import "./charity.css";
 
@@ -9,13 +9,13 @@ export const metadata: Metadata = {
   description: "Live donation total at the charity borrel",
 };
 
-const display = Zilla_Slab({ subsets: ["latin"], weight: "700", variable: "--font-zilla" });
-const body = Spectral({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-spectral" });
-const agate = Libre_Franklin({ subsets: ["latin"], weight: "500", variable: "--font-franklin" });
+// A condensed scoreboard face for the figures and names, a sturdy sans for the rest.
+const display = Big_Shoulders({ subsets: ["latin"], variable: "--font-shoulders" });
+const body = Libre_Franklin({ subsets: ["latin"], variable: "--font-franklin" });
 
 export default function CharityPage() {
   return (
-    <div className={`${display.variable} ${body.variable} ${agate.variable}`}>
+    <div className={`${display.variable} ${body.variable}`}>
       <Screen />
     </div>
   );

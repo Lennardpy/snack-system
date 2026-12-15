@@ -402,6 +402,9 @@ model PppActivity {
   charityLogo      Bytes?
   charityLogoType  String?
   charityLogoAt    DateTime? // cache-buster for the screen
+  // Milestones on the charity screen: [{ cents, label, every? }] — at that total a
+  // PilsCie member does the action (every: again each time the total grows by cents).
+  charityMilestones Json?
 }
 
 // One Wall Street price update. `index` = whole ticks since wallstreetStartedAt,

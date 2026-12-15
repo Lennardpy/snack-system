@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { PRICE_LEVELS, type PriceLevel } from "@/lib/price-level";
+import { formatMilestones, parseMilestones, type Milestone } from "@/lib/charity-milestones";
 
 // Price level + charity mode for this borrel. The price level scales what members
 // pay (role discounts off above Internal). Charity mode counts what's paid above
@@ -15,6 +16,7 @@ interface Settings {
   charityName: string | null;
   charityGoalCents: number | null;
   charityLogoAt: string | null;
+  charityMilestones: Milestone[];
 }
 interface Totals {
   totalCents: number;
@@ -29,12 +31,37 @@ interface Totals {
 }
 
 const euro = (c: number) => `€${(c / 100).toFixed(2)}`;
+const euroShort = (c: number) => (c % 100 === 0 ? `€${c / 100}` : euro(c));
+
+// Phone photos are several MB (and iPhones may hand over HEIC): shrink in the
+// browser to at most 1200 px as PNG (keeps transparency) or, if that's still
+// big, JPEG — well under the server's 1 MB limit.
+async function shrinkImage(file: File): Promise<Blob> {
+  const MAX = 1200;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    return file; // can't decode here: let the server judge it
+  }
+  const scale = Math.min(1, MAX / Math.max(bitmap.width, bitmap.height));
+  if (scale === 1 && file.size <= 900_000 && /^image\/(png|jpeg|webp)$/.test(file.type)) return file;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const toBlob = (type: string, q?: number) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, q));
+  const png = await toBlob("image/png");
+  if (png && png.size <= 900_000) return png;
+  return (await toBlob("image/jpeg", 0.85)) ?? file;
+}
 
 export default function Charity({ activityId }: { activityId: string }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [totals, setTotals] = useState<Totals | null>(null);
   const [donationProduct, setDonationProduct] = useState<{ published: boolean } | null>(null);
-  const [form, setForm] = useState({ name: "", goal: "" });
+  const [form, setForm] = useState({ name: "", goal: "", milestones: "" });
+  const [logoMessage, setLogoMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(false);
@@ -51,6 +78,7 @@ export default function Charity({ activityId }: { activityId: string }) {
         setForm({
           name: d.settings.charityName ?? "",
           goal: d.settings.charityGoalCents ? String(d.settings.charityGoalCents / 100) : "",
+          milestones: formatMilestones(d.settings.charityMilestones ?? []),
         });
         if (d.settings.charityActive || d.settings.priceLevel !== "INTERNAL") setOpen(true);
       }
@@ -84,12 +112,12 @@ export default function Charity({ activityId }: { activityId: string }) {
 
   async function uploadLogo(file: File) {
     setBusy(true);
-    setMessage("");
+    setLogoMessage("Uploading…");
     const body = new FormData();
-    body.append("logo", file);
+    body.append("logo", await shrinkImage(file), file.name);
     const res = await fetch(`/api/admin/ppp/activities/${activityId}/charity/logo`, { method: "POST", body }).catch(() => null);
     const d = res ? await res.json().catch(() => ({})) : {};
-    if (!res?.ok) setMessage(d.error ?? "Upload failed");
+    setLogoMessage(res?.ok ? "" : d.error ?? "Upload failed — check your connection and try again");
     await load();
     setBusy(false);
   }
@@ -102,9 +130,11 @@ export default function Charity({ activityId }: { activityId: string }) {
     setBusy(false);
   }
 
+  const parsed = parseMilestones(form.milestones);
   const details = () => ({
     charityName: form.name,
     charityGoalCents: form.goal.trim() ? Math.round(Number(form.goal.replace(",", ".")) * 100) : null,
+    charityMilestones: parsed.milestones,
   });
 
   if (!settings) return null;
@@ -220,6 +250,43 @@ export default function Charity({ activityId }: { activityId: string }) {
             </button>
           </div>
 
+          <div className="mb-4 grid gap-3 md:grid-cols-2">
+            <label className="text-sm text-gray-400">
+              Milestones — one per line: amount, then what a PilsCie member does
+              <textarea
+                value={form.milestones}
+                onChange={(e) => setForm({ ...form, milestones: e.target.value })}
+                rows={7}
+                placeholder={"10€ Sanne and Britt duo adt\n80€ PilsCie says yes to rock paper scissors for 5 min\nevery 25€ Tinus does a beer chug"}
+                className="mt-1 block w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 font-mono text-sm text-white"
+              />
+              <span className="mt-1 block text-xs text-gray-500">
+                Start a line with <b>every</b> to repeat it (every 25€ → at €25, €50, €75 …). Saved with the Save button
+                above; the screen shows the next one coming up and announces each one reached.
+              </span>
+            </label>
+            <div className="text-sm">
+              <div className="mb-1 text-gray-400">On the screen, in order</div>
+              {parsed.milestones.length === 0 ? (
+                <p className="text-gray-500">No milestones — the screen shows the goal only.</p>
+              ) : (
+                <ol className="space-y-1">
+                  {parsed.milestones.map((m, i) => (
+                    <li key={i} className="flex gap-3">
+                      <span className="w-20 shrink-0 text-right tabular-nums text-pink-300">
+                        {m.every ? `every ${euroShort(m.cents)}` : euroShort(m.cents)}
+                      </span>
+                      <span className="text-gray-200">{m.label}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {parsed.errors.length > 0 && (
+                <p className="mt-2 text-xs text-amber-400">Not understood (start with an amount): {parsed.errors.join(" · ")}</p>
+              )}
+            </div>
+          </div>
+
           <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
             <span className="text-gray-400">Logo on the screen:</span>
             {settings.charityLogoAt && (
@@ -234,7 +301,7 @@ export default function Charity({ activityId }: { activityId: string }) {
               {settings.charityLogoAt ? "Replace" : "Upload logo"}
               <input
                 type="file"
-                accept="image/png,image/jpeg,image/webp"
+                accept="image/*"
                 className="sr-only"
                 disabled={busy}
                 onChange={(e) => {
@@ -249,7 +316,8 @@ export default function Charity({ activityId }: { activityId: string }) {
                 Remove
               </button>
             )}
-            <span className="text-xs text-gray-500">PNG, JPG or WebP, max 1 MB. A transparent PNG looks best.</span>
+            <span className="text-xs text-gray-500">Any photo or image; big ones are made smaller. A transparent PNG looks best.</span>
+            {logoMessage && <span className="w-full text-sm text-amber-400">{logoMessage}</span>}
           </div>
 
           <div className="mb-2 text-sm">

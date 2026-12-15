@@ -4,7 +4,8 @@ import { charityTotals, currentCharityActivityId, recentDonations } from "@/lib/
 
 // PUBLIC — the charity screen (/charity) polls this. The current charity borrel
 // (or ?activityId= for one in charity mode). Exposes only the borrel and charity
-// names, the amounts, the logo and the latest donations by first name only.
+// names, the amounts, the logo, the milestones and the latest donations by first
+// name only.
 export async function GET(req: NextRequest) {
   if (!rateLimit(`charity:${clientIp(req)}`, 120, 60_000)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
@@ -25,6 +26,7 @@ export async function GET(req: NextRequest) {
       recent: recent.map((r) => ({ id: r.id, at: r.at, name: r.name, cents: r.cents })),
       charityName: t.charityName,
       goalCents: t.goalCents,
+      milestones: t.milestones,
       totalCents: t.totalCents,
       membersCents: t.membersCents,
       donationProductCents: t.donationProductCents,

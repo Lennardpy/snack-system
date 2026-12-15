@@ -2,6 +2,7 @@ import { prisma } from "./prisma";
 import { getActivitySumup } from "./activity-sumup";
 import { congressusConfig, createPppCongressusProduct } from "./congressus";
 import { DONATION_NAME, isDonationName, sumupDonation } from "./price-level";
+import { normalizeMilestones, type Milestone } from "./charity-milestones";
 
 // Charity borrels (see src/lib/price-level.ts for the rules). Totals:
 //   • members: what PPP members paid above the internal price (snapshotted per
@@ -18,6 +19,7 @@ export interface CharityTotals {
   date: Date;
   associationId: string;
   logoAt: Date | null; // set when the charity has a logo
+  milestones: Milestone[];
   active: boolean;
   open: boolean;
   totalCents: number;
@@ -48,7 +50,7 @@ export async function charityTotals(activityId: string): Promise<CharityTotals |
     where: { id: activityId },
     select: {
       id: true, name: true, date: true, status: true, associationId: true,
-      charityActive: true, charityName: true, charityGoalCents: true, charityLogoAt: true,
+      charityActive: true, charityName: true, charityGoalCents: true, charityLogoAt: true, charityMilestones: true,
     },
   });
   if (!a) return null;
@@ -98,6 +100,7 @@ export async function charityTotals(activityId: string): Promise<CharityTotals |
     date: a.date,
     associationId: a.associationId,
     logoAt: a.charityLogoAt,
+    milestones: normalizeMilestones(a.charityMilestones),
     active: a.charityActive,
     open: a.status === "OPEN",
     totalCents: membersCents + donationProductCents + card.donationCents,
