@@ -400,8 +400,8 @@ screen and the bill agree), `src/lib/charity.ts`.
   "Charity" sorted first; for Stress also in Congressus).
 - **Public screen** `/charity` (PPP domain, no login) polls `GET /api/charity`
   (rate-limited): the open charity borrel, else the latest one of the last two
-  days. It returns the borrel name, `theme`, the amounts, `logoUrl` and
-  `eventLogoUrl`, `milestones`, `top` (the 3 biggest donors, `topDonors`) and
+  days. It returns the borrel name, `theme`, the amounts, `logoUrl`,
+  `eventLogoUrl` and `extraLogoUrl`, `milestones`, `top` (the 3 biggest donors, `topDonors`) and
   `recent` — the last 8 orders with a donation and what was ordered, by the
   member's **first name only** (`recentDonations`). The screen (`src/app/charity`, styles in `charity.css`: the
   dark default or `.is-top2000`; one landscape TV screen without scrolling) runs its main bar from the last
@@ -416,7 +416,8 @@ screen and the bill agree), `src/lib/charity.ts`.
 - **Role discounts** — `roleDiscountsAt(level, charityActive)`: never while charity
   mode is on (POS and `POST /api/ppp/invoices`), otherwise only at Internal.
 - **Logos** — `charityLogo` (bytes in the DB), `charityLogoType`, `charityLogoAt`;
-  the event logo the same as `charityEventLogo*` (`?kind=event` on both routes).
+  the event logo as `charityEventLogo*` (`?kind=event` on both routes) and a third
+  as `charityExtraLogo*` (`?kind=extra`). All three sit in the screen's masthead.
   `POST/DELETE /api/admin/ppp/activities/[id]/charity/logo` (multipart `logo`,
   ≤ 1 MB, PNG/JPEG/WebP by magic bytes — no SVG; the admin panel shrinks photos to
   ≤ 1200 px in the browser first, so phone photos fit); served publicly by

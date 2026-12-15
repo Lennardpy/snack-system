@@ -22,6 +22,7 @@ export interface CharityTotals {
   milestones: Milestone[];
   theme: CharityTheme | null;
   eventLogoAt: Date | null; // set when there's an event logo (e.g. Top 2000)
+  extraLogoAt: Date | null; // set when there's a third logo (e.g. Serious Request)
   active: boolean;
   open: boolean;
   totalCents: number;
@@ -53,7 +54,7 @@ export async function charityTotals(activityId: string): Promise<CharityTotals |
     select: {
       id: true, name: true, date: true, status: true, associationId: true,
       charityActive: true, charityName: true, charityGoalCents: true, charityLogoAt: true, charityMilestones: true,
-      charityTheme: true, charityEventLogoAt: true,
+      charityTheme: true, charityEventLogoAt: true, charityExtraLogoAt: true,
     },
   });
   if (!a) return null;
@@ -106,6 +107,7 @@ export async function charityTotals(activityId: string): Promise<CharityTotals |
     milestones: normalizeMilestones(a.charityMilestones),
     theme: isCharityTheme(a.charityTheme) ? a.charityTheme : null,
     eventLogoAt: a.charityEventLogoAt,
+    extraLogoAt: a.charityExtraLogoAt,
     active: a.charityActive,
     open: a.status === "OPEN",
     totalCents: membersCents + donationProductCents + card.donationCents,

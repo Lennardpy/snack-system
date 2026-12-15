@@ -17,6 +17,7 @@ interface Settings {
   charityGoalCents: number | null;
   charityLogoAt: string | null;
   charityEventLogoAt: string | null;
+  charityExtraLogoAt: string | null;
   charityTheme: string | null;
   charityMilestones: Milestone[];
 }
@@ -33,7 +34,12 @@ interface Totals {
 }
 
 const euro = (c: number) => `€${(c / 100).toFixed(2)}`;
-type LogoKind = "charity" | "event";
+type LogoKind = "charity" | "event" | "extra";
+const LOGO_SLOTS: { kind: LogoKind; label: string }[] = [
+  { kind: "event", label: "Event logo (e.g. Top 2000):" },
+  { kind: "extra", label: "Second event logo (e.g. Serious Request):" },
+  { kind: "charity", label: "Charity logo:" },
+];
 const THEMES: { value: string | null; label: string }[] = [
   { value: null, label: "Dark" },
   { value: "top2000", label: "Top 2000 & Christmas" },
@@ -43,6 +49,9 @@ const euroShort = (c: number) => (c % 100 === 0 ? `€${c / 100}` : euro(c));
 // Phone photos are several MB (and iPhones may hand over HEIC): shrink in the
 // browser to at most 1200 px as PNG (keeps transparency) or, if that's still
 // big, JPEG — well under the server's 1 MB limit.
+// Before uploading: cut off empty white or transparent borders (many logos come
+// with wide margins, which make them tiny on the screen), and make big images
+// smaller so they stay under the 1 MB limit.
 async function shrinkImage(file: File): Promise<Blob> {
   const MAX = 1200;
   let bitmap: ImageBitmap;
@@ -51,12 +60,40 @@ async function shrinkImage(file: File): Promise<Blob> {
   } catch {
     return file; // can't decode here: let the server judge it
   }
-  const scale = Math.min(1, MAX / Math.max(bitmap.width, bitmap.height));
-  if (scale === 1 && file.size <= 900_000 && /^image\/(png|jpeg|webp)$/.test(file.type)) return file;
+  const src = document.createElement("canvas");
+  src.width = bitmap.width;
+  src.height = bitmap.height;
+  const sctx = src.getContext("2d", { willReadFrequently: true })!;
+  sctx.drawImage(bitmap, 0, 0);
+  const { data, width, height } = sctx.getImageData(0, 0, src.width, src.height);
+  // The box around every pixel that isn't (nearly) white or transparent.
+  let top = height, left = width, right = -1, bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const blank = data[i + 3] < 16 || (data[i] > 240 && data[i + 1] > 240 && data[i + 2] > 240);
+      if (blank) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  if (right < 0) {
+    left = 0; top = 0; right = width - 1; bottom = height - 1; // all blank: keep as is
+  }
+  const pad = Math.round(Math.max(right - left, bottom - top) * 0.03);
+  left = Math.max(0, left - pad);
+  top = Math.max(0, top - pad);
+  const w = Math.min(width, right + pad + 1) - left;
+  const h = Math.min(height, bottom + pad + 1) - top;
+  const scale = Math.min(1, MAX / Math.max(w, h));
+  const trimmed = w < width || h < height;
+  if (!trimmed && scale === 1 && file.size <= 900_000 && /^image\/(png|jpeg|webp)$/.test(file.type)) return file;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  canvas.getContext("2d")!.drawImage(src, left, top, w, h, 0, 0, canvas.width, canvas.height);
   const toBlob = (type: string, q?: number) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, q));
   const png = await toBlob("image/png");
   if (png && png.size <= 900_000) return png;
@@ -117,7 +154,7 @@ export default function Charity({ activityId }: { activityId: string }) {
     setBusy(false);
   }
 
-  const logoPath = (kind: LogoKind) => `/api/admin/ppp/activities/${activityId}/charity/logo${kind === "event" ? "?kind=event" : ""}`;
+  const logoPath = (kind: LogoKind) => `/api/admin/ppp/activities/${activityId}/charity/logo${kind === "charity" ? "" : `?kind=${kind}`}`;
 
   async function uploadLogo(kind: LogoKind, file: File) {
     setBusy(true);
@@ -312,16 +349,20 @@ export default function Charity({ activityId }: { activityId: string }) {
             ))}
           </div>
 
-          {(["charity", "event"] as const).map((kind) => {
-            const at = kind === "event" ? settings.charityEventLogoAt : settings.charityLogoAt;
+          <p className="mb-2 text-xs text-gray-500">
+            All logos sit in the top banner, in this order, each on a white card. Any photo or image; big ones are made
+            smaller.
+          </p>
+          {LOGO_SLOTS.map(({ kind, label }) => {
+            const at = { event: settings.charityEventLogoAt, extra: settings.charityExtraLogoAt, charity: settings.charityLogoAt }[kind];
             return (
               <div key={kind} className="mb-4 flex flex-wrap items-center gap-3 text-sm">
-                <span className="w-44 text-gray-400">{kind === "event" ? "Event logo (e.g. Top 2000):" : "Charity logo:"}</span>
+                <span className="w-72 text-gray-400">{label}</span>
                 {at && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={`/api/charity/logo?activityId=${activityId}${kind === "event" ? "&kind=event" : ""}&v=${new Date(at).getTime()}`}
-                    alt={kind === "event" ? "Event logo" : "Charity logo"}
+                    src={`/api/charity/logo?activityId=${activityId}${kind === "charity" ? "" : `&kind=${kind}`}&v=${new Date(at).getTime()}`}
+                    alt={label.replace(/ \(.*|:$/g, "")}
                     className="h-12 max-w-40 rounded bg-white object-contain p-1"
                   />
                 )}
@@ -344,11 +385,6 @@ export default function Charity({ activityId }: { activityId: string }) {
                     Remove
                   </button>
                 )}
-                <span className="text-xs text-gray-500">
-                  {kind === "event"
-                    ? "Shown next to the borrel name at the top."
-                    : "Any photo or image; big ones are made smaller. A transparent PNG looks best."}
-                </span>
                 {logoMessage?.kind === kind && <span className="w-full text-sm text-amber-400">{logoMessage.text}</span>}
               </div>
             );

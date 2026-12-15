@@ -411,6 +411,10 @@ model PppActivity {
   charityEventLogo     Bytes?
   charityEventLogoType String?
   charityEventLogoAt   DateTime?
+  // A third logo (e.g. Serious Request), also in the masthead.
+  charityExtraLogo     Bytes?
+  charityExtraLogoType String?
+  charityExtraLogoAt   DateTime?
 }
 
 // One Wall Street price update. `index` = whole ticks since wallstreetStartedAt,

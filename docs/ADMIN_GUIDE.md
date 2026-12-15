@@ -252,16 +252,17 @@ Drink prices that move with demand, for a borrel game.
   The list next to it shows them in order; press **Save**.
 - **Screen look:** *Dark*, or *Top 2000 & Christmas* (a red band with a string of
   Christmas lights, gold figures, red bars).
-- **Logos:** *Charity logo* (or any photo) shows in the card on the right; *Event
-  logo* (e.g. the Top 2000 logo) shows next to the borrel name at the top. Big phone
-  photos are made smaller before uploading; a transparent PNG looks best.
+- **Logos:** up to three, all in the top banner next to the borrel name, each on
+  a white card: *Event logo* (e.g. Top 2000), *Second event logo* (e.g. Serious
+  Request) and *Charity logo* (e.g. Brandwonden Stichting). Empty white borders
+  are cut off and big images made smaller before uploading.
 - Put **ppp.51vo.nl/charity** on a big TV at the bar (no login). It fits one
   landscape screen: the **borrel's name** at the top, the total raised (counting up
   live), and under it **Up next**: the next milestone, how much is still to go, and
   a bar that fills towards it. When it's reached, the milestone **takes over the
   whole screen** for 12 seconds ("PilsCie, you're up") and the bar moves on to the
   next one. Along the bottom, a road shows every milestone of the night in order,
-  evenly spaced (not to scale). On the right: the charity logo, the
+  evenly spaced (not to scale). On the right: the
   **top 3 donors** tonight, and the **latest 3 donations** with what was ordered.
   Each new donation runs as a "Just in" band with the member's **first name** (card
   payments show as "Card", SumUp doesn't say who paid, and they show up to a minute

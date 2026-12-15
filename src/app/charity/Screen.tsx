@@ -29,6 +29,7 @@ interface State {
   charityName?: string | null;
   logoUrl?: string | null;
   eventLogoUrl?: string | null;
+  extraLogoUrl?: string | null;
   goalCents?: number | null;
   milestones?: Milestone[];
   totalCents?: number;
@@ -203,10 +204,18 @@ export default function Screen() {
         <div className="mast__inner">
           <h1 className="mast__borrel">{state.borrel}</h1>
           <div className="mast__right">
-            {state.eventLogoUrl && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img className="mast__logo" src={state.eventLogoUrl} alt="" />
-            )}
+            {[
+              { url: state.eventLogoUrl, alt: "" },
+              { url: state.extraLogoUrl, alt: "" },
+              { url: state.logoUrl, alt: cause },
+            ]
+              .filter((l) => l.url)
+              .map((l) => (
+                <span key={l.url} className="mast__logo">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={l.url!} alt={l.alt} />
+                </span>
+              ))}
           </div>
         </div>
       </header>
@@ -253,16 +262,6 @@ export default function Screen() {
           </section>
 
           <aside className="side">
-            <figure className="cause">
-              <div className="cause__frame">
-                {state.logoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={state.logoUrl} alt={cause} />
-                ) : (
-                  <span className="cause__name">{cause}</span>
-                )}
-              </div>
-            </figure>
 
             {top.length > 0 && (
               <section className="chart">

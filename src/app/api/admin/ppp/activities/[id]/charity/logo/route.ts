@@ -4,12 +4,16 @@ import { requirePpp } from "@/lib/auth";
 import { activityInScope } from "@/lib/scope-db";
 import { sniffLogoType } from "@/lib/charity";
 
-// The logos on the public /charity screen: the charity's, or with ?kind=event
-// the event's (e.g. the Top 2000, shown in the masthead).
+// The logos on the public /charity screen (all in the masthead): the charity's,
+// or with ?kind=event the event's (e.g. the Top 2000), or ?kind=extra a third
+// one (e.g. Serious Request).
 //   POST multipart { logo: File } → store (PNG, JPEG or WebP, ≤ 1 MB)
 //   DELETE → remove
 const MAX_BYTES = 1024 * 1024;
-const isEvent = (req: NextRequest) => req.nextUrl.searchParams.get("kind") === "event";
+const kindOf = (req: NextRequest) => {
+  const k = req.nextUrl.searchParams.get("kind");
+  return k === "event" || k === "extra" ? k : "charity";
+};
 
 async function guard(params: Promise<{ id: string }>) {
   const ctx = await requirePpp();
@@ -34,9 +38,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!type) return NextResponse.json({ error: "Use a PNG, JPG or WebP image" }, { status: 400 });
   await prisma.pppActivity.update({
     where: { id: g.id },
-    data: isEvent(req)
-      ? { charityEventLogo: bytes, charityEventLogoType: type, charityEventLogoAt: new Date() }
-      : { charityLogo: bytes, charityLogoType: type, charityLogoAt: new Date() },
+    data: {
+      event: { charityEventLogo: bytes, charityEventLogoType: type, charityEventLogoAt: new Date() },
+      extra: { charityExtraLogo: bytes, charityExtraLogoType: type, charityExtraLogoAt: new Date() },
+      charity: { charityLogo: bytes, charityLogoType: type, charityLogoAt: new Date() },
+    }[kindOf(req)],
   });
   return NextResponse.json({ ok: true });
 }
@@ -46,9 +52,11 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if (g.error) return g.error;
   await prisma.pppActivity.update({
     where: { id: g.id },
-    data: isEvent(req)
-      ? { charityEventLogo: null, charityEventLogoType: null, charityEventLogoAt: null }
-      : { charityLogo: null, charityLogoType: null, charityLogoAt: null },
+    data: {
+      event: { charityEventLogo: null, charityEventLogoType: null, charityEventLogoAt: null },
+      extra: { charityExtraLogo: null, charityExtraLogoType: null, charityExtraLogoAt: null },
+      charity: { charityLogo: null, charityLogoType: null, charityLogoAt: null },
+    }[kindOf(req)],
   });
   return NextResponse.json({ ok: true });
 }

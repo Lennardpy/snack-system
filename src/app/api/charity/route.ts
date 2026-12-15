@@ -27,6 +27,9 @@ export async function GET(req: NextRequest) {
       eventLogoUrl: t.eventLogoAt
         ? `/api/charity/logo?activityId=${encodeURIComponent(t.activityId)}&kind=event&v=${t.eventLogoAt.getTime()}`
         : null,
+      extraLogoUrl: t.extraLogoAt
+        ? `/api/charity/logo?activityId=${encodeURIComponent(t.activityId)}&kind=extra&v=${t.extraLogoAt.getTime()}`
+        : null,
       recent: recent.map((r) => ({ id: r.id, at: r.at, name: r.name, cents: r.cents, items: r.items })),
       top,
       charityName: t.charityName,
