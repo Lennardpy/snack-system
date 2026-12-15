@@ -260,8 +260,8 @@ Drink prices that move with demand, for a borrel game.
   live), and under it **Up next**: the next milestone, how much is still to go, and
   a bar that fills towards it. When it's reached, the milestone **takes over the
   whole screen** for 12 seconds ("PilsCie, you're up") and the bar moves on to the
-  next one. Along the bottom, a road shows every milestone of the night (a far-off
-  one like €1000 doesn't squash the rest). On the right: the charity logo, the
+  next one. Along the bottom, a road shows every milestone of the night in order,
+  evenly spaced (not to scale). On the right: the charity logo, the
   **top 3 donors** tonight, and the **latest 3 donations** with what was ordered.
   Each new donation runs as a "Just in" band with the member's **first name** (card
   payments show as "Card", SumUp doesn't say who paid, and they show up to a minute

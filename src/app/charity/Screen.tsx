@@ -361,44 +361,53 @@ function Lights() {
 }
 
 // The whole night as one chart: the total as a fill, every one-off milestone as
-// a pin, repeating ones as dots under the track. The scale is a square root, so
-// a far-off milestone (€1000) doesn't squash the close ones together; pins are
-// spread over three rows so their labels don't overlap.
+// a pin, repeating ones as dots under the track. Not to scale: the one-off
+// milestones stand evenly spaced in order, each with the same room for its
+// label, and the fill runs from one to the next.
 function Road({ list, goal, shown, nextKey }: { list: Milestone[]; goal: number | null; shown: number; nextKey: string | null }) {
   const once = list.filter((m) => !m.every);
   const repeats = list.filter((m) => m.every);
-  const nextCents = upcoming(list, shown, 1)[0]?.cents ?? 0;
   const nextOnce = once.find((m) => m.cents > shown) ?? null;
-  const top = Math.max(goal ?? 0, ...once.map((m) => m.cents), nextCents, shown, 1);
-  const max = Math.ceil((top * 1.04) / 500) * 500; // round up to €5
-  const pos = (c: number) => Math.min(1, Math.sqrt(Math.max(0, c) / max));
+  // Fixed points: €0, each one-off milestone (and the goal), then the end.
+  const stops = [...new Set([...once.map((m) => m.cents), ...(goal ? [goal] : [])])].sort((a, b) => a - b);
+  const last = stops[stops.length - 1] ?? 0;
+  const smallestRepeat = Math.min(...repeats.map((m) => m.cents), Infinity);
+  const max = Math.max(last + (Number.isFinite(smallestRepeat) ? smallestRepeat : Math.round(last * 0.1)), shown, 100);
+  const slot = 1 / (stops.length + 0.6); // the room each pin gets
+  const anchors: [number, number][] = [[0, 0], ...stops.map((c, i): [number, number] => [c, (i + 1) * slot]), [max, 1]];
+  const pos = (c: number) => {
+    if (c <= 0) return 0;
+    for (let i = 1; i < anchors.length; i++) {
+      const [c1, p1] = anchors[i];
+      const [c0, p0] = anchors[i - 1];
+      if (c <= c1) return c1 === c0 ? p1 : p0 + ((c - c0) / (c1 - c0)) * (p1 - p0);
+    }
+    return 1;
+  };
   const at = (c: number) => `${pos(c) * 100}%`;
+  // Repeats as dots; where the road is squeezed (a long stretch to a far-off
+  // milestone), dots that would touch the one before are left out.
   const ticks = repeats.flatMap((m) => {
-    const n = Math.floor(max / m.cents);
-    return n > 80 ? [] : Array.from({ length: n }, (_, i) => ({ key: `${m.label}${i}`, cents: m.cents * (i + 1) }));
+    const n = Math.min(200, Math.floor(max / m.cents));
+    let prev = -1;
+    return Array.from({ length: n }, (_, i) => ({ key: `${m.label}${i}`, cents: m.cents * (i + 1) })).filter((t) => {
+      const p = pos(t.cents);
+      if (p - prev < 0.015) return false;
+      prev = p;
+      return true;
+    });
   });
-  // Rows: each pin takes the lowest row whose last pin is far enough to its left.
-  const LABEL = 0.17; // a label's width as a share of the road
-  const rowEnd = [-1, -1, -1];
-  const placed = once.map((m) => {
-    const p = pos(m.cents);
-    let row = rowEnd.findIndex((end) => p - end >= LABEL);
-    if (row < 0) row = rowEnd.indexOf(Math.min(...rowEnd));
-    rowEnd[row] = p;
-    return { m, p, row };
-  });
+  const placed = once.map((m) => ({ m, p: pos(m.cents) }));
 
   return (
     <section className="road" aria-label="Milestones tonight">
       <div className="road__chart">
-        {placed.map(({ m, p, row }) => {
+        {placed.map(({ m }) => {
           const key = `${m.cents}:${m.label}`;
           // The next action, and the next one-off challenge (when a repeat comes first).
           const state = m.cents <= shown ? " is-done" : key === nextKey || m === nextOnce ? " is-next" : "";
-          // Near an edge the label grows inward instead of off the screen.
-          const edge = p < 0.06 ? " pin--start" : p > 0.94 ? " pin--end" : "";
           return (
-            <div key={key} className={`pin pin--row${row}${edge}${state}`} style={{ left: at(m.cents) }}>
+            <div key={key} className={`pin${state}`} style={{ left: at(m.cents), width: `${slot * 96}%` }}>
               <span className="pin__amount">{euroRound(m.cents)}</span>
               <span className="pin__label">{m.label}</span>
             </div>

@@ -455,8 +455,8 @@ html:has(.night) body {
 /* ── The road: every milestone of the night ────────────── */
 .road__chart {
   position: relative;
-  /* room above the track for three rows of pins */
-  padding-top: calc(var(--u) * 21);
+  /* room above the track for one row of pins, labels up to two lines */
+  padding-top: calc(var(--u) * 14);
 }
 .road__track {
   position: relative;
@@ -503,43 +503,29 @@ html:has(.night) body {
   transform: translateX(-50%);
   display: grid;
   justify-items: center;
-  /* its own width, not squeezed by the right edge of the road */
-  width: max-content;
-  max-width: calc(var(--u) * 34);
   padding-bottom: calc(var(--u) * 0.6);
   border-bottom: 2px solid var(--c-line);
   color: var(--c-muted);
   text-align: center;
 }
-.pin--row1 {
-  bottom: calc(var(--u) * 10.6);
-}
-.pin--row2 {
-  bottom: calc(var(--u) * 17.2);
-}
-.pin--start {
-  transform: translateX(calc(var(--u) * -1));
-  justify-items: start;
-  text-align: left;
-}
-.pin--end {
-  transform: translateX(calc(-100% + var(--u)));
-  justify-items: end;
-  text-align: right;
-}
 .pin__amount {
-  font: 800 calc(var(--u) * 3.6) / 1 var(--font-display);
+  font: 800 calc(var(--u) * 4.2) / 1 var(--font-display);
   font-variant-numeric: tabular-nums;
   color: var(--c-text-2);
 }
 .pin__label {
-  font-size: calc(var(--u) * 2.5);
+  font-size: calc(var(--u) * 2.7);
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1.15;
   max-width: 100%;
+  /* up to two lines, then cut */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-wrap: balance;
+  overflow-wrap: break-word;
 }
 .pin.is-done {
   opacity: 0.5;
