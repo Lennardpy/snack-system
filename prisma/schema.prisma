@@ -405,6 +405,12 @@ model PppActivity {
   // Milestones on the charity screen: [{ cents, label, every? }] — at that total a
   // PilsCie member does the action (every: again each time the total grows by cents).
   charityMilestones Json?
+  // Look of the screen: null = the dark default, "top2000" = Top 2000 / Christmas.
+  charityTheme      String?
+  // A second logo for the event itself (e.g. the Top 2000), shown in the masthead.
+  charityEventLogo     Bytes?
+  charityEventLogoType String?
+  charityEventLogoAt   DateTime?
 }
 
 // One Wall Street price update. `index` = whole ticks since wallstreetStartedAt,

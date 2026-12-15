@@ -486,7 +486,8 @@ export default function PosPage() {
     [cart, productById]
   );
   // Above the internal price level role discounts are off (as on the server).
-  const memberRoles = member.kind === "found" && roleDiscountsAt(priceLevel) ? member.roles : [];
+  const charityOn = activity?.charityActive ?? false;
+  const memberRoles = member.kind === "found" && roleDiscountsAt(priceLevel, charityOn) ? member.roles : [];
   // External cards are charged the internal selling price (no borrel specials or
   // role discounts); the board picks the invoice price level afterwards.
   const isExternal = member.kind === "external";
@@ -978,9 +979,10 @@ export default function PosPage() {
                             {r.name} — {r.discountPercent >= 100 ? "drinks free" : formatRoleDiscount(r)}
                           </span>
                         ))}
-                        {!roleDiscountsAt(priceLevel) && (
+                        {!roleDiscountsAt(priceLevel, charityOn) && (
                           <span className="rounded-lg bg-gray-800 px-2 py-1 text-xs text-gray-400">
-                            not at this borrel ({PRICE_LEVELS.find((l) => l.value === priceLevel)?.label} prices)
+                            not at this borrel (
+                            {charityOn ? "charity borrel" : `${PRICE_LEVELS.find((l) => l.value === priceLevel)?.label} prices`})
                           </span>
                         )}
                       </div>

@@ -4,10 +4,12 @@ import { requirePpp } from "@/lib/auth";
 import { activityInScope } from "@/lib/scope-db";
 import { sniffLogoType } from "@/lib/charity";
 
-// The charity's logo for the public /charity screen.
+// The logos on the public /charity screen: the charity's, or with ?kind=event
+// the event's (e.g. the Top 2000, shown in the masthead).
 //   POST multipart { logo: File } → store (PNG, JPEG or WebP, ≤ 1 MB)
 //   DELETE → remove
 const MAX_BYTES = 1024 * 1024;
+const isEvent = (req: NextRequest) => req.nextUrl.searchParams.get("kind") === "event";
 
 async function guard(params: Promise<{ id: string }>) {
   const ctx = await requirePpp();
@@ -32,17 +34,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!type) return NextResponse.json({ error: "Use a PNG, JPG or WebP image" }, { status: 400 });
   await prisma.pppActivity.update({
     where: { id: g.id },
-    data: { charityLogo: bytes, charityLogoType: type, charityLogoAt: new Date() },
+    data: isEvent(req)
+      ? { charityEventLogo: bytes, charityEventLogoType: type, charityEventLogoAt: new Date() }
+      : { charityLogo: bytes, charityLogoType: type, charityLogoAt: new Date() },
   });
   return NextResponse.json({ ok: true });
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await guard(params);
   if (g.error) return g.error;
   await prisma.pppActivity.update({
     where: { id: g.id },
-    data: { charityLogo: null, charityLogoType: null, charityLogoAt: null },
+    data: isEvent(req)
+      ? { charityEventLogo: null, charityEventLogoType: null, charityEventLogoAt: null }
+      : { charityLogo: null, charityLogoType: null, charityLogoAt: null },
   });
   return NextResponse.json({ ok: true });
 }

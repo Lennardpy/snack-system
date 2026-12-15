@@ -20,6 +20,8 @@ export interface CharityTotals {
   associationId: string;
   logoAt: Date | null; // set when the charity has a logo
   milestones: Milestone[];
+  theme: CharityTheme | null;
+  eventLogoAt: Date | null; // set when there's an event logo (e.g. Top 2000)
   active: boolean;
   open: boolean;
   totalCents: number;
@@ -51,6 +53,7 @@ export async function charityTotals(activityId: string): Promise<CharityTotals |
     select: {
       id: true, name: true, date: true, status: true, associationId: true,
       charityActive: true, charityName: true, charityGoalCents: true, charityLogoAt: true, charityMilestones: true,
+      charityTheme: true, charityEventLogoAt: true,
     },
   });
   if (!a) return null;
@@ -101,6 +104,8 @@ export async function charityTotals(activityId: string): Promise<CharityTotals |
     associationId: a.associationId,
     logoAt: a.charityLogoAt,
     milestones: normalizeMilestones(a.charityMilestones),
+    theme: isCharityTheme(a.charityTheme) ? a.charityTheme : null,
+    eventLogoAt: a.charityEventLogoAt,
     active: a.charityActive,
     open: a.status === "OPEN",
     totalCents: membersCents + donationProductCents + card.donationCents,
@@ -115,15 +120,23 @@ export async function charityTotals(activityId: string): Promise<CharityTotals |
   };
 }
 
+// Looks of the public screen (PppActivity.charityTheme); null = the dark default.
+export const CHARITY_THEMES = ["top2000"] as const;
+export type CharityTheme = (typeof CHARITY_THEMES)[number];
+export const isCharityTheme = (v: unknown): v is CharityTheme => CHARITY_THEMES.includes(v as CharityTheme);
+
+const firstName = (n: string) => n.trim().split(/\s+/)[0] || "Someone";
+
 // The latest donations of a charity borrel for the public screen, newest first:
 // one entry per order with a donation, named by the member's FIRST name only
-// (it's a public page). Card payments aren't per person in SumUp; the screen
-// shows a rise in the card total as "Card".
+// (it's a public page), with what was ordered. Card payments aren't per person
+// in SumUp; the screen shows a rise in the card total as "Card".
 export interface DonationEvent {
   id: string;
   at: Date;
   name: string;
   cents: number;
+  items: { name: string; quantity: number }[];
 }
 export async function recentDonations(activityId: string, take = 8): Promise<DonationEvent[]> {
   const invoices = await prisma.pppInvoice.findMany({
@@ -134,15 +147,36 @@ export async function recentDonations(activityId: string, take = 8): Promise<Don
       id: true,
       confirmedAt: true,
       member: { select: { firstName: true } },
-      lines: { where: { donationCents: { gt: 0 } }, select: { donationCents: true, quantity: true } },
+      lines: { select: { donationCents: true, quantity: true, product: { select: { name: true } } } },
     },
   });
-  return invoices.map((i) => ({
-    id: i.id,
-    at: i.confirmedAt,
-    name: i.member.firstName.trim().split(/\s+/)[0] || "Someone",
-    cents: i.lines.reduce((s, l) => s + l.donationCents * l.quantity, 0),
-  }));
+  return invoices.map((i) => {
+    const items = new Map<string, number>();
+    for (const l of i.lines) items.set(l.product.name, (items.get(l.product.name) ?? 0) + l.quantity);
+    return {
+      id: i.id,
+      at: i.confirmedAt,
+      name: firstName(i.member.firstName),
+      cents: i.lines.reduce((s, l) => s + l.donationCents * l.quantity, 0),
+      items: [...items].map(([name, quantity]) => ({ name, quantity })),
+    };
+  });
+}
+
+// Who gave most at this borrel (members only — card payments aren't per person),
+// by first name, highest first.
+export async function topDonors(activityId: string, take = 3): Promise<{ name: string; cents: number }[]> {
+  const lines = await prisma.pppInvoiceLine.findMany({
+    where: { invoice: { activityId }, donationCents: { gt: 0 } },
+    select: { quantity: true, donationCents: true, invoice: { select: { memberId: true, member: { select: { firstName: true } } } } },
+  });
+  const by = new Map<string, { name: string; cents: number }>();
+  for (const l of lines) {
+    const d = by.get(l.invoice.memberId) ?? { name: firstName(l.invoice.member.firstName), cents: 0 };
+    d.cents += l.donationCents * l.quantity;
+    by.set(l.invoice.memberId, d);
+  }
+  return [...by.values()].sort((a, b) => b.cents - a.cents).slice(0, take);
 }
 
 // PNG, JPEG or WebP by their magic bytes; anything else (SVG, HTML, …) → null.

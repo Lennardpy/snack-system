@@ -250,20 +250,26 @@ Drink prices that move with demand, for a borrel game.
   `80€ PilsCie says yes to rock paper scissors for 5 min`. Start a line with
   **every** to repeat it: `every 25€ Tinus does a beer chug` (at €25, €50, €75 …).
   The list next to it shows them in order; press **Save**.
-- **Logo:** upload the charity's logo (or any photo) under *Logo on the screen*.
-  Big phone photos are made smaller before uploading; a transparent PNG looks best.
-  Without one the screen shows the charity's name.
-- Put **ppp.51vo.nl/charity** on a screen at the bar (no login). It's dark and fits
-  one TV screen: the **borrel's name** at the top, the total raised (counting up
+- **Screen look:** *Dark*, or *Top 2000 & Christmas* (a red band with a string of
+  Christmas lights, gold figures, red bars).
+- **Logos:** *Charity logo* (or any photo) shows in the card on the right; *Event
+  logo* (e.g. the Top 2000 logo) shows next to the borrel name at the top. Big phone
+  photos are made smaller before uploading; a transparent PNG looks best.
+- Put **ppp.51vo.nl/charity** on a big TV at the bar (no login). It fits one
+  landscape screen: the **borrel's name** at the top, the total raised (counting up
   live), and under it **Up next**: the next milestone, how much is still to go, and
   a bar that fills towards it. When it's reached, the milestone **takes over the
   whole screen** for 12 seconds ("PilsCie, you're up") and the bar moves on to the
-  next one. Along the bottom, a road shows every milestone of the night; on the
-  right the logo, what comes after, what's done tonight (repeats as "7×") and the
-  latest donations. Each new donation runs as a "Just in" band with the member's
-  **first name** (card payments show as "Card", SumUp doesn't say who paid, and
-  they show up to a minute late). Without milestones the bar heads for the goal.
-  It shows the open charity borrel, and its final total for two days after.
+  next one. Along the bottom, a road shows every milestone of the night (a far-off
+  one like €1000 doesn't squash the rest). On the right: the charity logo, the
+  **top 3 donors** tonight, and the **latest 3 donations** with what was ordered.
+  Each new donation runs as a "Just in" band with the member's **first name** (card
+  payments show as "Card", SumUp doesn't say who paid, and they show up to a minute
+  late). Without milestones the bar heads for the goal. It shows the open charity
+  borrel, and its final total for two days after.
+- **Role discounts are off while charity mode is on** (Board, PilsCie, …), whatever
+  the price level, so everyone pays the charity price. Bartenders charging their own
+  drinks still get their free drinks.
 - **■ Stop charity** stops counting new orders as donations (what's raised stays).
 - A borrel that isn't in Alexia (yet) can be prepared ahead: **Activities** →
   name + **day** → **Create activity**.

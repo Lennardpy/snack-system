@@ -181,7 +181,7 @@ export async function POST(req: NextRequest) {
   // the activity drink-special price that applied (null if no activity special);
   // and for Stress's monthly invoice to Dimensie: the price before role discounts
   // and bartender comps, and the drink's VAT rate. Charity mode: the donation part.
-  const roles = roleDiscountsAt(level) ? payer.roles : [];
+  const roles = roleDiscountsAt(level, activity.charityActive) ? payer.roles : [];
   const lineData = priceOrder(items, roles).map((part) => {
     const it = itemById.get(part.productId)!;
     const raw = productById.get(part.productId)!;

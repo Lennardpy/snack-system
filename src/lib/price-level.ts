@@ -21,8 +21,10 @@ export const levelFactor = (level: PriceLevel | null | undefined): number =>
 export const atLevel = (cents: number, level: PriceLevel | null | undefined): number =>
   Math.round(cents * levelFactor(level));
 
-// Whether role discounts apply at this level (only at Internal).
-export const roleDiscountsAt = (level: PriceLevel | null | undefined): boolean => levelFactor(level) === 1;
+// Whether role discounts (Board, PilsCie, …) apply: only at Internal prices, and
+// never at a charity borrel — there everyone pays, so it all counts as donation.
+export const roleDiscountsAt = (level: PriceLevel | null | undefined, charityActive = false): boolean =>
+  !charityActive && levelFactor(level) === 1;
 
 // The donation product is recognised by name, in PPP and in SumUp alike.
 export const DONATION_NAME = "Donation";

@@ -5,7 +5,7 @@ import { PRICE_LEVELS, type PriceLevel } from "@/lib/price-level";
 import { formatMilestones, parseMilestones, type Milestone } from "@/lib/charity-milestones";
 
 // Price level + charity mode for this borrel. The price level scales what members
-// pay (role discounts off above Internal). Charity mode counts what's paid above
+// pay (role discounts off above Internal and in charity mode). Charity mode counts what's paid above
 // the internal price as a donation, plus "Donation" products and the SumUp card
 // markup. The public screen is at /charity.
 
@@ -16,6 +16,8 @@ interface Settings {
   charityName: string | null;
   charityGoalCents: number | null;
   charityLogoAt: string | null;
+  charityEventLogoAt: string | null;
+  charityTheme: string | null;
   charityMilestones: Milestone[];
 }
 interface Totals {
@@ -31,6 +33,11 @@ interface Totals {
 }
 
 const euro = (c: number) => `€${(c / 100).toFixed(2)}`;
+type LogoKind = "charity" | "event";
+const THEMES: { value: string | null; label: string }[] = [
+  { value: null, label: "Dark" },
+  { value: "top2000", label: "Top 2000 & Christmas" },
+];
 const euroShort = (c: number) => (c % 100 === 0 ? `€${c / 100}` : euro(c));
 
 // Phone photos are several MB (and iPhones may hand over HEIC): shrink in the
@@ -61,7 +68,7 @@ export default function Charity({ activityId }: { activityId: string }) {
   const [totals, setTotals] = useState<Totals | null>(null);
   const [donationProduct, setDonationProduct] = useState<{ published: boolean } | null>(null);
   const [form, setForm] = useState({ name: "", goal: "", milestones: "" });
-  const [logoMessage, setLogoMessage] = useState("");
+  const [logoMessage, setLogoMessage] = useState<{ kind: LogoKind; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(false);
@@ -110,22 +117,24 @@ export default function Charity({ activityId }: { activityId: string }) {
     setBusy(false);
   }
 
-  async function uploadLogo(file: File) {
+  const logoPath = (kind: LogoKind) => `/api/admin/ppp/activities/${activityId}/charity/logo${kind === "event" ? "?kind=event" : ""}`;
+
+  async function uploadLogo(kind: LogoKind, file: File) {
     setBusy(true);
-    setLogoMessage("Uploading…");
+    setLogoMessage({ kind, text: "Uploading…" });
     const body = new FormData();
     body.append("logo", await shrinkImage(file), file.name);
-    const res = await fetch(`/api/admin/ppp/activities/${activityId}/charity/logo`, { method: "POST", body }).catch(() => null);
+    const res = await fetch(logoPath(kind), { method: "POST", body }).catch(() => null);
     const d = res ? await res.json().catch(() => ({})) : {};
-    setLogoMessage(res?.ok ? "" : d.error ?? "Upload failed — check your connection and try again");
+    setLogoMessage(res?.ok ? null : { kind, text: d.error ?? "Upload failed — check your connection and try again" });
     await load();
     setBusy(false);
   }
 
-  async function removeLogo() {
-    if (!confirm("Remove the logo from the charity screen?")) return;
+  async function removeLogo(kind: LogoKind) {
+    if (!confirm("Remove this logo from the charity screen?")) return;
     setBusy(true);
-    await fetch(`/api/admin/ppp/activities/${activityId}/charity/logo`, { method: "DELETE" }).catch(() => null);
+    await fetch(logoPath(kind), { method: "DELETE" }).catch(() => null);
     await load();
     setBusy(false);
   }
@@ -191,8 +200,8 @@ export default function Charity({ activityId }: { activityId: string }) {
       {open && (
         <>
           <p className="mb-4 mt-1 text-sm text-gray-500">
-            Members pay every drink (and special) × the price level. Above Internal, role discounts (Board, PilsCie, …)
-            don&apos;t apply — everyone pays the level price. Wall Street drinks and the €1 <b>Donation</b> product keep
+            Members pay every drink (and special) × the price level. Above Internal, and always in charity mode, role
+            discounts (Board, PilsCie, …) don&apos;t apply — everyone pays the level price. Wall Street drinks and the €1 <b>Donation</b> product keep
             their own price; external cards keep their own tab level. In charity mode what members pay above the
             internal price is donated, plus every Donation sold, plus card payments in SumUp: items named
             &quot;Donation&quot; and what card payers paid above the internal price (matched by drink name — set the
@@ -287,38 +296,63 @@ export default function Charity({ activityId }: { activityId: string }) {
             </div>
           </div>
 
-          <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
-            <span className="text-gray-400">Logo on the screen:</span>
-            {settings.charityLogoAt && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={`/api/charity/logo?activityId=${activityId}&v=${new Date(settings.charityLogoAt).getTime()}`}
-                alt="Charity logo"
-                className="h-12 max-w-40 rounded bg-white object-contain p-1"
-              />
-            )}
-            <label className="cursor-pointer rounded-lg bg-gray-800 px-3 py-1.5 text-gray-200 hover:bg-gray-700 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-pink-400">
-              {settings.charityLogoAt ? "Replace" : "Upload logo"}
-              <input
-                type="file"
-                accept="image/*"
-                className="sr-only"
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-gray-400">Screen look:</span>
+            {THEMES.map((t) => (
+              <button
+                key={t.value ?? "dark"}
+                onClick={() => (settings.charityTheme ?? null) !== t.value && patch({ charityTheme: t.value })}
                 disabled={busy}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (f) uploadLogo(f);
-                }}
-              />
-            </label>
-            {settings.charityLogoAt && (
-              <button onClick={removeLogo} disabled={busy} className="text-gray-500 underline hover:text-gray-300 disabled:opacity-40">
-                Remove
+                className={`rounded-lg px-3 py-1.5 font-medium ${
+                  (settings.charityTheme ?? null) === t.value ? "bg-pink-600 text-white" : "bg-gray-800 text-gray-300 hover:bg-gray-700"
+                }`}
+              >
+                {t.label}
               </button>
-            )}
-            <span className="text-xs text-gray-500">Any photo or image; big ones are made smaller. A transparent PNG looks best.</span>
-            {logoMessage && <span className="w-full text-sm text-amber-400">{logoMessage}</span>}
+            ))}
           </div>
+
+          {(["charity", "event"] as const).map((kind) => {
+            const at = kind === "event" ? settings.charityEventLogoAt : settings.charityLogoAt;
+            return (
+              <div key={kind} className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+                <span className="w-44 text-gray-400">{kind === "event" ? "Event logo (e.g. Top 2000):" : "Charity logo:"}</span>
+                {at && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={`/api/charity/logo?activityId=${activityId}${kind === "event" ? "&kind=event" : ""}&v=${new Date(at).getTime()}`}
+                    alt={kind === "event" ? "Event logo" : "Charity logo"}
+                    className="h-12 max-w-40 rounded bg-white object-contain p-1"
+                  />
+                )}
+                <label className="cursor-pointer rounded-lg bg-gray-800 px-3 py-1.5 text-gray-200 hover:bg-gray-700 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-pink-400">
+                  {at ? "Replace" : "Upload"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    disabled={busy}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (f) uploadLogo(kind, f);
+                    }}
+                  />
+                </label>
+                {at && (
+                  <button onClick={() => removeLogo(kind)} disabled={busy} className="text-gray-500 underline hover:text-gray-300 disabled:opacity-40">
+                    Remove
+                  </button>
+                )}
+                <span className="text-xs text-gray-500">
+                  {kind === "event"
+                    ? "Shown next to the borrel name at the top."
+                    : "Any photo or image; big ones are made smaller. A transparent PNG looks best."}
+                </span>
+                {logoMessage?.kind === kind && <span className="w-full text-sm text-amber-400">{logoMessage.text}</span>}
+              </div>
+            );
+          })}
 
           <div className="mb-2 text-sm">
             {donationProduct?.published ? (

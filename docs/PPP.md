@@ -400,10 +400,11 @@ screen and the bill agree), `src/lib/charity.ts`.
   "Charity" sorted first; for Stress also in Congressus).
 - **Public screen** `/charity` (PPP domain, no login) polls `GET /api/charity`
   (rate-limited): the open charity borrel, else the latest one of the last two
-  days. It returns the borrel name, the amounts, the logo URL, `milestones` and
-  `recent` — the last 8 orders with a donation, by the member's **first name only**
-  (`recentDonations`). The screen (`src/app/charity`, dark scoreboard styles in
-  `charity.css`, one TV screen without scrolling) runs its main bar from the last
+  days. It returns the borrel name, `theme`, the amounts, `logoUrl` and
+  `eventLogoUrl`, `milestones`, `top` (the 3 biggest donors, `topDonors`) and
+  `recent` — the last 8 orders with a donation and what was ordered, by the
+  member's **first name only** (`recentDonations`). The screen (`src/app/charity`, styles in `charity.css`: the
+  dark default or `.is-top2000`; one landscape TV screen without scrolling) runs its main bar from the last
   milestone reached to the next one, shows a full-screen takeover for each milestone
   passed between two polls (`crossed`), announces new donations and turns a rise in
   the SumUp card total into a "Card" entry client-side.
@@ -411,13 +412,17 @@ screen and the bill agree), `src/lib/charity.ts`.
   sorted; `every` repeats each time the total grows by `cents`). Logic in
   `src/lib/charity-milestones.ts` (`parseMilestones` for the admin's one-per-line
   text, `upcoming`, `reached`, `crossed`, `lastReachedCents`).
-- **Logo** — `charityLogo` (bytes in the DB), `charityLogoType`, `charityLogoAt`.
+- **Theme** — `charityTheme`: null (dark) or `"top2000"` (Top 2000 / Christmas).
+- **Role discounts** — `roleDiscountsAt(level, charityActive)`: never while charity
+  mode is on (POS and `POST /api/ppp/invoices`), otherwise only at Internal.
+- **Logos** — `charityLogo` (bytes in the DB), `charityLogoType`, `charityLogoAt`;
+  the event logo the same as `charityEventLogo*` (`?kind=event` on both routes).
   `POST/DELETE /api/admin/ppp/activities/[id]/charity/logo` (multipart `logo`,
   ≤ 1 MB, PNG/JPEG/WebP by magic bytes — no SVG; the admin panel shrinks photos to
   ≤ 1200 px in the browser first, so phone photos fit); served publicly by
   `GET /api/charity/logo?activityId=&v=` with `nosniff`.
 - Admin: `GET/PATCH /api/admin/ppp/activities/[id]/charity`
-  `{ priceLevel?, charityActive?, charityName?, charityGoalCents?, charityMilestones?, createDonationProduct? }`.
+  `{ priceLevel?, charityActive?, charityName?, charityGoalCents?, charityMilestones?, charityTheme?, createDonationProduct? }`.
 - `POST /api/ppp/activities` takes an optional `date` (YYYY-MM-DD) to prepare a
   borrel that isn't in Alexia.
 

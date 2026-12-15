@@ -3,13 +3,14 @@ import { prisma } from "@/lib/prisma";
 import { requirePpp } from "@/lib/auth";
 import { activityInScope } from "@/lib/scope-db";
 import { isPriceLevel } from "@/lib/external";
-import { charityTotals, ensureDonationProduct, findDonationProduct } from "@/lib/charity";
+import { charityTotals, ensureDonationProduct, findDonationProduct, isCharityTheme } from "@/lib/charity";
 import { normalizeMilestones } from "@/lib/charity-milestones";
 import { Prisma } from "@prisma/client";
 
 // Price level + charity mode for a borrel.
 // GET → settings, the donation totals, and whether the host has a Donation product.
-// PATCH { priceLevel?, charityActive?, charityName?, charityGoalCents?, charityMilestones?, createDonationProduct? }
+// PATCH { priceLevel?, charityActive?, charityName?, charityGoalCents?, charityMilestones?, charityTheme?, createDonationProduct? }
+//   charityTheme: null (dark) | "top2000"
 //   charityMilestones: [{ cents, label, every? }] (see src/lib/charity-milestones.ts); [] clears them.
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await requirePpp();
@@ -20,7 +21,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   }
   const a = await prisma.pppActivity.findUniqueOrThrow({
     where: { id },
-    select: { associationId: true, priceLevel: true, charityActive: true, charityName: true, charityGoalCents: true, charityLogoAt: true, charityMilestones: true },
+    select: { associationId: true, priceLevel: true, charityActive: true, charityName: true, charityGoalCents: true, charityLogoAt: true, charityMilestones: true, charityTheme: true, charityEventLogoAt: true },
   });
   const [totals, donationProduct] = await Promise.all([charityTotals(id), findDonationProduct(a.associationId)]);
   return NextResponse.json({
@@ -38,7 +39,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Activity not found" }, { status: 404 });
   }
   const body = await req.json().catch(() => ({}));
-  const data: { priceLevel?: "INTERNAL" | "INTERNAL_PLUS_10" | "TUSSEN" | "EXTERNAL"; charityActive?: boolean; charityName?: string | null; charityGoalCents?: number | null; charityMilestones?: Prisma.InputJsonValue | typeof Prisma.DbNull } = {};
+  const data: { priceLevel?: "INTERNAL" | "INTERNAL_PLUS_10" | "TUSSEN" | "EXTERNAL"; charityActive?: boolean; charityName?: string | null; charityGoalCents?: number | null; charityMilestones?: Prisma.InputJsonValue | typeof Prisma.DbNull; charityTheme?: string | null } = {};
 
   if (body.priceLevel !== undefined) {
     if (!isPriceLevel(body.priceLevel)) return NextResponse.json({ error: "Unknown price level" }, { status: 400 });
@@ -69,6 +70,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     const list = normalizeMilestones(body.charityMilestones);
     data.charityMilestones = list.length ? (list as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
+  }
+
+  if (body.charityTheme !== undefined) {
+    if (body.charityTheme !== null && body.charityTheme !== "" && !isCharityTheme(body.charityTheme)) {
+      return NextResponse.json({ error: "Unknown theme" }, { status: 400 });
+    }
+    data.charityTheme = body.charityTheme || null;
   }
 
   const a = await prisma.pppActivity.update({ where: { id }, data, select: { associationId: true } });

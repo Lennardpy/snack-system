@@ -1,20 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { crossed, lastReachedCents, reached, upcoming, type Milestone, type Occurrence } from "@/lib/charity-milestones";
+import { crossed, lastReachedCents, upcoming, type Milestone, type Occurrence } from "@/lib/charity-milestones";
 
-// The live charity borrel screen for a TV at the bar (styles in ./charity.css).
-// Polls /api/charity every 10 s. The main bar always runs from the last action
+// The live charity borrel screen for a big TV at the bar (styles in ./charity.css).
+// Polls /api/charity every 10 s. The main bar always runs from the last milestone
 // reached to the NEXT action a PilsCie member has to do; the road under it shows
 // every milestone of the night. Reaching one takes over the screen; a new
 // donation runs as a bulletin along the bottom (first name, or "Card" when the
-// SumUp card total went up — SumUp doesn't say who paid).
+// SumUp card total went up — SumUp doesn't say who paid). Two looks: the dark
+// default, and "top2000" (Top 2000 / Christmas: red, gold, a string of lights).
 
 interface Donation {
   id: string;
   at: string;
   name: string;
   cents: number;
+  items?: { name: string; quantity: number }[];
 }
 
 interface State {
@@ -23,8 +25,10 @@ interface State {
   borrel?: string;
   date?: string;
   host?: string;
+  theme?: string | null;
   charityName?: string | null;
   logoUrl?: string | null;
+  eventLogoUrl?: string | null;
   goalCents?: number | null;
   milestones?: Milestone[];
   totalCents?: number;
@@ -32,11 +36,13 @@ interface State {
   donationProductCents?: number;
   cardCents?: number;
   recent?: Donation[];
+  top?: { name: string; cents: number }[];
 }
 
 const POLL_MS = 10_000;
 const BULLETIN_MS = 5_000;
 const TAKEOVER_MS = 12_000;
+const LIGHTS = 34;
 
 const euro = (c: number, decimals = 2) =>
   `€${(c / 100).toLocaleString("nl-NL", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
@@ -45,6 +51,8 @@ const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" });
 const dateline = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Amsterdam" }) : "";
+const ordered = (items?: { name: string; quantity: number }[]) =>
+  (items ?? []).map((i) => `${i.quantity}× ${i.name}`).join(", ");
 
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -127,7 +135,7 @@ export default function Screen() {
       lastCard.current = card;
       lastTotal.current = total;
 
-      // The wire: server donations plus card rises seen while this screen is open.
+      // The list: server donations plus card rises seen while this screen is open.
       setWire((prev) => {
         const cards = [...extra, ...prev.filter((w) => w.id.startsWith("card-"))].map((w) => ({ ...w, fresh: extra.includes(w) }));
         const merged = [...recent.map((r) => ({ ...r, fresh: !first && announce.some((a) => a.key === r.id) })), ...cards].sort(
@@ -163,11 +171,13 @@ export default function Screen() {
     return () => clearInterval(t);
   }, []);
 
-  if (!state) return <main className="night" />;
+  const themeClass = state?.theme === "top2000" ? "night is-top2000" : "night";
+
+  if (!state) return <main className={themeClass} />;
 
   if (!state.active) {
     return (
-      <main className="night">
+      <main className={themeClass}>
         <div className="night__quiet">
           <h1>No charity borrel tonight</h1>
           <p>This screen fills in when a borrel turns on charity mode.</p>
@@ -179,26 +189,35 @@ export default function Screen() {
   const list = state.milestones ?? [];
   const goal = state.goalCents ?? null;
   const cause = state.charityName || "charity";
+  const festive = state.theme === "top2000";
   // The bar follows the shown (tweening) total, so it fills along with the number.
-  const nextUp = upcoming(list, shown, 4);
-  const next = nextUp[0] ?? null;
+  const next = upcoming(list, shown, 1)[0] ?? null;
   // No milestones left (or none set): the bar heads for the goal, if there is one.
   const barTo = next?.cents ?? (goal && goal > shown ? goal : null);
   const barFrom = next ? lastReachedCents(list, shown) : 0;
   const barPct = barTo ? Math.max(0, Math.min(100, ((shown - barFrom) / (barTo - barFrom)) * 100)) : 100;
-  const done = reached(list, shown);
+  const top = state.top ?? [];
 
   return (
-    <main className="night">
-      <div className="night__page">
-        <header className="mast">
+    <main className={themeClass}>
+      <header className="mast">
+        {festive && <Lights />}
+        <div className="mast__inner">
           <h1 className="mast__borrel">{state.borrel}</h1>
-          <p className="mast__meta">
-            {state.host ?? "Stress"} charity borrel
-            <span className="mast__date">{dateline(state.date)}</span>
-          </p>
-        </header>
+          <div className="mast__right">
+            {state.eventLogoUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img className="mast__logo" src={state.eventLogoUrl} alt="" />
+            )}
+            <p className="mast__meta">
+              {state.host ?? "Stress"} charity borrel
+              <span className="mast__date">{dateline(state.date)}</span>
+            </p>
+          </div>
+        </div>
+      </header>
 
+      <div className="night__page">
         <div className="stage">
           <section className="lead" aria-live="polite">
             <p className="lead__kicker">{state.open ? "Raised so far" : "Raised in total"}</p>
@@ -249,54 +268,39 @@ export default function Screen() {
                   <span className="cause__name">{cause}</span>
                 )}
               </div>
-              <figcaption>Tonight&apos;s donations go to {cause}</figcaption>
             </figure>
 
-            {nextUp.length > 1 && (
-              <section className="list">
-                <h3 className="list__head">After that</h3>
+            {top.length > 0 && (
+              <section className="chart">
+                <h3 className="side__head">Top donors tonight</h3>
                 <ol>
-                  {nextUp.slice(1).map((o) => (
-                    <li key={o.key}>
-                      <span className="list__amount">{euroRound(o.cents)}</span>
-                      <span className="list__what">{o.label}</span>
+                  {top.map((t, i) => (
+                    <li key={`${i}${t.name}`} className={i === 0 ? "is-first" : undefined}>
+                      <span className="chart__pos">{i + 1}</span>
+                      <span className="chart__name">{t.name}</span>
+                      <span className="chart__amount">{euro(t.cents)}</span>
                     </li>
                   ))}
                 </ol>
               </section>
             )}
 
-            {(done.once.length > 0 || done.repeats.length > 0) && (
-              <section className="list list--done">
-                <h3 className="list__head">Done tonight</h3>
-                <ol>
-                  {done.repeats.map((r) => (
-                    <li key={`r${r.cents}${r.label}`}>
-                      <span className="list__amount">{r.times}×</span>
-                      <span className="list__what">{r.label}</span>
-                    </li>
-                  ))}
-                  {[...done.once].reverse().slice(0, Math.max(1, 3 - done.repeats.length)).map((o) => (
-                    <li key={o.key}>
-                      <span className="list__amount">{euroRound(o.cents)}</span>
-                      <span className="list__what">{o.label}</span>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            )}
-
-            <section className="list list--wire">
-              <h3 className="list__head">Latest donations</h3>
+            <section className="wire">
+              <h3 className="side__head">Latest donations</h3>
               {wire.length === 0 ? (
-                <p className="list__empty">The first one is yours</p>
+                <p className="wire__empty">The first one is yours</p>
               ) : (
                 <ol>
                   {wire.map((w) => (
                     <li key={w.id} className={w.fresh ? "is-new" : undefined}>
-                      <span className="list__what">{w.name}</span>
-                      <span className="list__when">{clock(w.at)}</span>
-                      <span className="list__amount">{euro(w.cents)}</span>
+                      <div className="wire__row">
+                        <span className="wire__who">{w.name}</span>
+                        <span className="wire__amount">{euro(w.cents)}</span>
+                      </div>
+                      <div className="wire__what">
+                        <span>{w.id.startsWith("card-") ? "Card payment" : ordered(w.items)}</span>
+                        <span className="wire__when">{clock(w.at)}</span>
+                      </div>
                     </li>
                   ))}
                 </ol>
@@ -309,7 +313,7 @@ export default function Screen() {
 
         <footer className="foot">
           <p>
-            Order a <b>€1 Donation</b> at the bar, as many as you like
+            Order a <b>€1 Donation</b> at the bar, as many as you like. Everything goes to {cause}
           </p>
           <p className="foot__split">
             <span>Drinks {euro(state.membersCents ?? 0)}</span>
@@ -343,38 +347,63 @@ export default function Screen() {
   );
 }
 
+// A string of Christmas lights draped along the top in four swags (Top 2000 look).
+function Lights() {
+  return (
+    <div className="lights" aria-hidden="true">
+      {Array.from({ length: LIGHTS }, (_, i) => {
+        const x = (i + 0.5) / LIGHTS;
+        const sag = Math.abs(Math.sin(x * Math.PI * 4)); // 0 at the hooks, 1 mid-swag
+        return <span key={i} className={`bulb bulb--${i % 4}`} style={{ left: `${x * 100}%`, top: `${sag * 100}%`, animationDelay: `${(i * 0.37) % 3}s` }} />;
+      })}
+    </div>
+  );
+}
+
 // The whole night as one chart: the total as a fill, every one-off milestone as
-// a pin (labels staggered on two rows), repeating ones as ticks under the track.
+// a pin, repeating ones as dots under the track. The scale is a square root, so
+// a far-off milestone (€1000) doesn't squash the close ones together; pins are
+// spread over three rows so their labels don't overlap.
 function Road({ list, goal, shown, nextKey }: { list: Milestone[]; goal: number | null; shown: number; nextKey: string | null }) {
   const once = list.filter((m) => !m.every);
   const repeats = list.filter((m) => m.every);
   const nextCents = upcoming(list, shown, 1)[0]?.cents ?? 0;
   const top = Math.max(goal ?? 0, ...once.map((m) => m.cents), nextCents, shown, 1);
-  const max = Math.ceil((top * 1.06) / 500) * 500; // round up to €5
-  const at = (c: number) => `${Math.min(100, (c / max) * 100)}%`;
+  const max = Math.ceil((top * 1.04) / 500) * 500; // round up to €5
+  const pos = (c: number) => Math.min(1, Math.sqrt(Math.max(0, c) / max));
+  const at = (c: number) => `${pos(c) * 100}%`;
   const ticks = repeats.flatMap((m) => {
     const n = Math.floor(max / m.cents);
-    return n > 60 ? [] : Array.from({ length: n }, (_, i) => ({ key: `${m.label}${i}`, cents: m.cents * (i + 1) }));
+    return n > 80 ? [] : Array.from({ length: n }, (_, i) => ({ key: `${m.label}${i}`, cents: m.cents * (i + 1) }));
+  });
+  // Rows: each pin takes the lowest row whose last pin is far enough to its left.
+  const LABEL = 0.13; // a label's width as a share of the road
+  const rowEnd = [-1, -1, -1];
+  const placed = once.map((m) => {
+    const p = pos(m.cents);
+    let row = rowEnd.findIndex((end) => p - end >= LABEL);
+    if (row < 0) row = rowEnd.indexOf(Math.min(...rowEnd));
+    rowEnd[row] = p;
+    return { m, p, row };
   });
 
   return (
     <section className="road" aria-label="Milestones tonight">
       <div className="road__chart">
-        {once.map((m, i) => {
+        {placed.map(({ m, p, row }) => {
           const key = `${m.cents}:${m.label}`;
-          const state = m.cents <= shown ? "is-done" : key === nextKey ? "is-next" : "";
+          const state = m.cents <= shown ? " is-done" : key === nextKey ? " is-next" : "";
           // Near an edge the label grows inward instead of off the screen.
-          const pos = m.cents / max;
-          const edge = pos < 0.08 ? " pin--start" : pos > 0.92 ? " pin--end" : "";
+          const edge = p < 0.06 ? " pin--start" : p > 0.94 ? " pin--end" : "";
           return (
-            <div key={key} className={`pin${i % 2 ? " pin--high" : ""}${edge}${state ? ` ${state}` : ""}`} style={{ left: at(m.cents) }}>
+            <div key={key} className={`pin pin--row${row}${edge}${state}`} style={{ left: at(m.cents) }}>
               <span className="pin__amount">{euroRound(m.cents)}</span>
               <span className="pin__label">{m.label}</span>
             </div>
           );
         })}
         <div className="road__track">
-          <div className="road__fill" style={{ transform: `scaleX(${Math.min(1, shown / max)})` }} />
+          <div className="road__fill" style={{ transform: `scaleX(${pos(shown)})` }} />
           {goal ? <span className="road__goal" style={{ left: at(goal) }} /> : null}
         </div>
         <div className="road__ticks">
