@@ -49,8 +49,6 @@ const euro = (c: number, decimals = 2) =>
 const euroRound = (c: number) => euro(c, c % 100 === 0 ? 0 : 2);
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" });
-const dateline = (iso?: string) =>
-  iso ? new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Amsterdam" }) : "";
 const ordered = (items?: { name: string; quantity: number }[]) =>
   (items ?? []).map((i) => `${i.quantity}× ${i.name}`).join(", ");
 
@@ -209,10 +207,6 @@ export default function Screen() {
               // eslint-disable-next-line @next/next/no-img-element
               <img className="mast__logo" src={state.eventLogoUrl} alt="" />
             )}
-            <p className="mast__meta">
-              {state.host ?? "Stress"} charity borrel
-              <span className="mast__date">{dateline(state.date)}</span>
-            </p>
           </div>
         </div>
       </header>

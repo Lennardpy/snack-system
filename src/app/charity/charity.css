@@ -170,18 +170,6 @@ html:has(.night) body {
   max-width: calc(var(--u) * 24);
   object-fit: contain;
 }
-.mast__meta {
-  margin: 0;
-  text-align: right;
-  color: var(--c-band-muted);
-  font-size: calc(var(--u) * 2.2);
-  display: grid;
-  gap: calc(var(--u) * 0.4);
-}
-.mast__date {
-  font-size: calc(var(--u) * 1.9);
-}
-
 /* A string of lights along the top of the band */
 .lights {
   position: absolute;
