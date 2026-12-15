@@ -368,6 +368,7 @@ function Road({ list, goal, shown, nextKey }: { list: Milestone[]; goal: number 
   const once = list.filter((m) => !m.every);
   const repeats = list.filter((m) => m.every);
   const nextCents = upcoming(list, shown, 1)[0]?.cents ?? 0;
+  const nextOnce = once.find((m) => m.cents > shown) ?? null;
   const top = Math.max(goal ?? 0, ...once.map((m) => m.cents), nextCents, shown, 1);
   const max = Math.ceil((top * 1.04) / 500) * 500; // round up to €5
   const pos = (c: number) => Math.min(1, Math.sqrt(Math.max(0, c) / max));
@@ -377,7 +378,7 @@ function Road({ list, goal, shown, nextKey }: { list: Milestone[]; goal: number 
     return n > 80 ? [] : Array.from({ length: n }, (_, i) => ({ key: `${m.label}${i}`, cents: m.cents * (i + 1) }));
   });
   // Rows: each pin takes the lowest row whose last pin is far enough to its left.
-  const LABEL = 0.13; // a label's width as a share of the road
+  const LABEL = 0.17; // a label's width as a share of the road
   const rowEnd = [-1, -1, -1];
   const placed = once.map((m) => {
     const p = pos(m.cents);
@@ -392,7 +393,8 @@ function Road({ list, goal, shown, nextKey }: { list: Milestone[]; goal: number 
       <div className="road__chart">
         {placed.map(({ m, p, row }) => {
           const key = `${m.cents}:${m.label}`;
-          const state = m.cents <= shown ? " is-done" : key === nextKey ? " is-next" : "";
+          // The next action, and the next one-off challenge (when a repeat comes first).
+          const state = m.cents <= shown ? " is-done" : key === nextKey || m === nextOnce ? " is-next" : "";
           // Near an edge the label grows inward instead of off the screen.
           const edge = p < 0.06 ? " pin--start" : p > 0.94 ? " pin--end" : "";
           return (
