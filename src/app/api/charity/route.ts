@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
       extraLogoUrl: t.extraLogoAt
         ? `/api/charity/logo?activityId=${encodeURIComponent(t.activityId)}&kind=extra&v=${t.extraLogoAt.getTime()}`
         : null,
-      recent: recent.map((r) => ({ id: r.id, at: r.at, name: r.name, cents: r.cents, items: r.items })),
+      recent: recent.map((r) => ({ id: r.id, at: r.at, name: r.name, cents: r.cents, items: r.items, manual: r.manual ?? false })),
       top,
       charityName: t.charityName,
       goalCents: t.goalCents,
@@ -38,6 +38,7 @@ export async function GET(req: NextRequest) {
       totalCents: t.totalCents,
       membersCents: t.membersCents,
       donationProductCents: t.donationProductCents,
+      manualCents: t.manualCents,
       cardCents: t.cardCents,
       serverNow: new Date(),
     },

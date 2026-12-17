@@ -9,7 +9,8 @@ import { normalizeMilestones, type Milestone } from "./charity-milestones";
 //     order line as donationCents while charity mode is on),
 //   • donation products: "Donation" products bought via PPP (all of it),
 //   • card: SumUp — "Donation" items plus the markup on drinks above their
-//     internal price (Stress's SumUp account, so Stress borrels only).
+//     internal price (Stress's SumUp account, so Stress borrels only),
+//   • manual: donations entered by hand in the admin (PppCharityDonation).
 
 export interface CharityTotals {
   activityId: string;
@@ -29,6 +30,7 @@ export interface CharityTotals {
   membersCents: number; // PPP markup
   donationProductCents: number; // PPP "Donation" products
   donationProductCount: number;
+  manualCents: number; // entered by hand in the admin
   cardCents: number; // SumUp markup + SumUp "Donation" items
   cardMarkupCents: number;
   cardDonationCents: number;
@@ -63,6 +65,11 @@ export async function charityTotals(activityId: string): Promise<CharityTotals |
     where: { invoice: { activityId }, donationCents: { gt: 0 } },
     select: { quantity: true, donationCents: true, product: { select: { name: true } } },
   });
+  const manual = await prisma.pppCharityDonation.aggregate({
+    where: { activityId, removedAt: null },
+    _sum: { cents: true },
+  });
+  const manualCents = manual._sum.cents ?? 0;
   let membersCents = 0;
   let donationProductCents = 0;
   let donationProductCount = 0;
@@ -110,10 +117,11 @@ export async function charityTotals(activityId: string): Promise<CharityTotals |
     extraLogoAt: a.charityExtraLogoAt,
     active: a.charityActive,
     open: a.status === "OPEN",
-    totalCents: membersCents + donationProductCents + card.donationCents,
+    totalCents: membersCents + donationProductCents + manualCents + card.donationCents,
     membersCents,
     donationProductCents,
     donationProductCount,
+    manualCents,
     cardCents: card.donationCents,
     cardMarkupCents: card.markupCents,
     cardDonationCents: card.productCents,
@@ -139,6 +147,7 @@ export interface DonationEvent {
   name: string;
   cents: number;
   items: { name: string; quantity: number }[];
+  manual?: boolean; // entered by hand in the admin
 }
 export async function recentDonations(activityId: string, take = 8): Promise<DonationEvent[]> {
   const invoices = await prisma.pppInvoice.findMany({
@@ -152,7 +161,13 @@ export async function recentDonations(activityId: string, take = 8): Promise<Don
       lines: { select: { donationCents: true, quantity: true, product: { select: { name: true } } } },
     },
   });
-  return invoices.map((i) => {
+  const manual = await prisma.pppCharityDonation.findMany({
+    where: { activityId, removedAt: null },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: { id: true, createdAt: true, name: true, cents: true },
+  });
+  const fromOrders = invoices.map((i) => {
     const items = new Map<string, number>();
     for (const l of i.lines) items.set(l.product.name, (items.get(l.product.name) ?? 0) + l.quantity);
     return {
@@ -163,10 +178,13 @@ export async function recentDonations(activityId: string, take = 8): Promise<Don
       items: [...items].map(([name, quantity]) => ({ name, quantity })),
     };
   });
+  // Manual ones under the name as entered (the admin chose it for the screen).
+  const fromAdmin: DonationEvent[] = manual.map((m) => ({ id: m.id, at: m.createdAt, name: m.name, cents: m.cents, items: [], manual: true }));
+  return [...fromOrders, ...fromAdmin].sort((a, b) => +b.at - +a.at).slice(0, take);
 }
 
-// Who gave most at this borrel (members only — card payments aren't per person),
-// by first name, highest first.
+// Who gave most at this borrel (members by first name, manual donations by the
+// name entered; card payments aren't per person), highest first.
 export async function topDonors(activityId: string, take = 3): Promise<{ name: string; cents: number }[]> {
   const lines = await prisma.pppInvoiceLine.findMany({
     where: { invoice: { activityId }, donationCents: { gt: 0 } },
@@ -177,6 +195,16 @@ export async function topDonors(activityId: string, take = 3): Promise<{ name: s
     const d = by.get(l.invoice.memberId) ?? { name: firstName(l.invoice.member.firstName), cents: 0 };
     d.cents += l.donationCents * l.quantity;
     by.set(l.invoice.memberId, d);
+  }
+  const manual = await prisma.pppCharityDonation.findMany({
+    where: { activityId, removedAt: null },
+    select: { name: true, cents: true },
+  });
+  for (const m of manual) {
+    const key = `manual:${m.name.trim().toLowerCase()}`;
+    const d = by.get(key) ?? { name: m.name.trim(), cents: 0 };
+    d.cents += m.cents;
+    by.set(key, d);
   }
   return [...by.values()].sort((a, b) => b.cents - a.cents).slice(0, take);
 }

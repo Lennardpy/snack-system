@@ -17,6 +17,7 @@ interface Donation {
   name: string;
   cents: number;
   items?: { name: string; quantity: number }[];
+  manual?: boolean; // entered by hand in the admin
 }
 
 interface State {
@@ -35,6 +36,7 @@ interface State {
   totalCents?: number;
   membersCents?: number;
   donationProductCents?: number;
+  manualCents?: number;
   cardCents?: number;
   recent?: Donation[];
   top?: { name: string; cents: number }[];
@@ -291,7 +293,7 @@ export default function Screen() {
                         <span className="wire__amount">{euro(w.cents)}</span>
                       </div>
                       <div className="wire__what">
-                        <span>{w.id.startsWith("card-") ? "Card payment" : ordered(w.items)}</span>
+                        <span>{w.id.startsWith("card-") ? "Card payment" : w.manual ? "Donation" : ordered(w.items)}</span>
                         <span className="wire__when">{clock(w.at)}</span>
                       </div>
                     </li>
@@ -310,7 +312,7 @@ export default function Screen() {
           </p>
           <p className="foot__split">
             <span>Drinks {euro(state.membersCents ?? 0)}</span>
-            <span>Donations {euro(state.donationProductCents ?? 0)}</span>
+            <span>Donations {euro((state.donationProductCents ?? 0) + (state.manualCents ?? 0))}</span>
             <span>Card {euro(state.cardCents ?? 0)}</span>
           </p>
         </footer>

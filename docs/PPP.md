@@ -412,6 +412,11 @@ screen and the bill agree), `src/lib/charity.ts`.
   sorted; `every` repeats each time the total grows by `cents`). Logic in
   `src/lib/charity-milestones.ts` (`parseMilestones` for the admin's one-per-line
   text, `upcoming`, `reached`, `crossed`, `lastReachedCents`).
+- **Manual donations** — `PppCharityDonation` (name, cents, createdById,
+  removedAt): entered in the admin via `GET/POST/DELETE
+  /api/admin/ppp/activities/[id]/charity/donations` (DELETE only sets removedAt).
+  Counted as `manualCents` in the total; in `recent` with `manual: true` and in
+  `top` under the name entered.
 - **Theme** — `charityTheme`: null (dark) or `"top2000"` (Top 2000 / Christmas).
 - **Role discounts** — `roleDiscountsAt(level, charityActive)`: never while charity
   mode is on (POS and `POST /api/ppp/invoices`), otherwise only at Internal.

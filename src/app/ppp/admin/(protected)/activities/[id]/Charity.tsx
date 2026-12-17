@@ -26,6 +26,7 @@ interface Totals {
   membersCents: number;
   donationProductCents: number;
   donationProductCount: number;
+  manualCents: number;
   cardCents: number;
   cardMarkupCents: number;
   cardDonationCents: number;
@@ -405,10 +406,11 @@ export default function Charity({ activityId }: { activityId: string }) {
           </div>
 
           {totals && (on || totals.totalCents > 0) && (
-            <div className="mt-4 grid gap-3 sm:grid-cols-4">
+            <div className="mt-4 grid gap-3 sm:grid-cols-5">
               <Stat label="Raised" value={euro(totals.totalCents)} strong />
               <Stat label="Members (above internal)" value={euro(totals.membersCents)} />
               <Stat label={`Donations (${totals.donationProductCount}×)`} value={euro(totals.donationProductCents)} />
+              <Stat label="Added by hand" value={euro(totals.manualCents)} />
               <Stat
                 label="Card (SumUp)"
                 value={totals.cardAvailable ? euro(totals.cardCents) : "unavailable"}
@@ -422,9 +424,126 @@ export default function Charity({ activityId }: { activityId: string }) {
             </p>
           )}
           {message && <p className="mt-3 text-sm text-amber-400">{message}</p>}
+
+          <ManualDonations activityId={activityId} onChange={() => load()} />
         </>
       )}
     </section>
+  );
+}
+
+// Donations entered by hand (cash, a bank transfer, a sponsor): they count in the
+// total and appear on the screen within ~10 s, under the name entered here.
+interface Manual {
+  id: string;
+  name: string;
+  cents: number;
+  createdAt: string;
+  removedAt: string | null;
+}
+function ManualDonations({ activityId, onChange }: { activityId: string; onChange: () => void }) {
+  const [list, setList] = useState<Manual[]>([]);
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const path = `/api/admin/ppp/activities/${activityId}/charity/donations`;
+
+  const refresh = useCallback(async () => {
+    const res = await fetch(path).catch(() => null);
+    if (res?.ok) setList((await res.json()).donations);
+  }, [path]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the list once on mount
+    refresh();
+  }, [refresh]);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    const cents = Math.round(Number(amount.replace(/\s|€/g, "").replace(",", ".")) * 100);
+    if (!name.trim()) return setNote("Enter a name");
+    if (!Number.isFinite(cents) || cents <= 0) return setNote("Enter an amount, e.g. 25 or 12,50");
+    setBusy(true);
+    setNote("");
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, cents }),
+    }).catch(() => null);
+    const d = res ? await res.json().catch(() => ({})) : {};
+    if (res?.ok) {
+      setName("");
+      setAmount("");
+      setNote(`Added: ${name.trim()}, ${euro(cents)}. It shows on the screen within 10 seconds.`);
+    } else setNote(d.error ?? "Adding failed, check your connection and try again");
+    await Promise.all([refresh(), onChange()]);
+    setBusy(false);
+  }
+
+  async function remove(m: Manual) {
+    if (!confirm(`Take ${m.name}'s ${euro(m.cents)} off the total?`)) return;
+    setBusy(true);
+    await fetch(`${path}?donationId=${encodeURIComponent(m.id)}`, { method: "DELETE" }).catch(() => null);
+    await Promise.all([refresh(), onChange()]);
+    setBusy(false);
+  }
+
+  return (
+    <div className="mt-6 border-t border-gray-800 pt-4">
+      <h3 className="mb-1 font-semibold">Add a donation by hand</h3>
+      <p className="mb-3 text-xs text-gray-500">
+        Cash, a bank transfer or a sponsor. It counts in the total and appears on the screen under the name you enter.
+      </p>
+      <form onSubmit={add} className="flex flex-wrap items-center gap-2 text-sm">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Name on the screen"
+          maxLength={40}
+          aria-label="Name on the screen"
+          className="w-56 rounded-lg border border-gray-700 bg-gray-800 px-3 py-1.5 text-gray-100"
+        />
+        <span className="flex items-center gap-1">
+          €
+          <input
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="Amount"
+            inputMode="decimal"
+            aria-label="Amount in euro"
+            className="w-28 rounded-lg border border-gray-700 bg-gray-800 px-3 py-1.5 tabular-nums text-gray-100"
+          />
+        </span>
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-lg bg-pink-600 px-4 py-1.5 font-medium text-white hover:bg-pink-500 disabled:opacity-40"
+        >
+          Add donation
+        </button>
+        {note && <span className="w-full text-sm text-gray-400">{note}</span>}
+      </form>
+      {list.length > 0 && (
+        <ul className="mt-3 divide-y divide-gray-800 text-sm">
+          {list.map((m) => (
+            <li key={m.id} className={`flex items-center gap-3 py-1.5 ${m.removedAt ? "text-gray-600 line-through" : ""}`}>
+              <span className="w-14 tabular-nums text-gray-500">
+                {new Date(m.createdAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}
+              </span>
+              <span className="flex-1">{m.name}</span>
+              <span className="tabular-nums">{euro(m.cents)}</span>
+              {m.removedAt ? (
+                <span className="w-16 text-xs no-underline">removed</span>
+              ) : (
+                <button onClick={() => remove(m)} disabled={busy} className="w-16 text-left text-gray-500 underline hover:text-gray-300 disabled:opacity-40">
+                  Remove
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

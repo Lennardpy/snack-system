@@ -268,6 +268,11 @@ Drink prices that move with demand, for a borrel game.
   payments show as "Card", SumUp doesn't say who paid, and they show up to a minute
   late). Without milestones the bar heads for the goal. It shows the open charity
   borrel, and its final total for two days after.
+- **Add a donation by hand** (cash, a bank transfer, a sponsor): under the totals,
+  enter the name to show on the screen and the amount, then *Add donation*. It counts
+  in the total and the milestones, shows up on the screen within 10 seconds with a
+  "Just in" band, and can be in the top donors. *Remove* takes it off the total
+  again (it stays in the list, crossed out).
 - **Role discounts are off while charity mode is on** (Board, PilsCie, …), whatever
   the price level, so everyone pays the charity price. Bartenders charging their own
   drinks still get their free drinks.

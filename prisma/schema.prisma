@@ -415,6 +415,24 @@ model PppActivity {
   charityExtraLogo     Bytes?
   charityExtraLogoType String?
   charityExtraLogoAt   DateTime?
+  charityDonations     PppCharityDonation[]
+}
+
+// A donation entered by hand in the admin (cash, a bank transfer, a sponsor) at a
+// charity borrel: counts in the total and shows on the screen under `name`.
+// Removing one only sets removedAt (kept for the record).
+model PppCharityDonation {
+  id          String    @id @default(cuid())
+  name        String
+  cents       Int
+  createdAt   DateTime  @default(now())
+  createdById String?
+  removedAt   DateTime?
+
+  activityId String
+  activity   PppActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@index([activityId, createdAt])
 }
 
 // One Wall Street price update. `index` = whole ticks since wallstreetStartedAt,
