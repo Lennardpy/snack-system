@@ -417,6 +417,10 @@ screen and the bill agree), `src/lib/charity.ts`.
   /api/admin/ppp/activities/[id]/charity/donations` (DELETE only sets removedAt).
   Counted as `manualCents` in the total; in `recent` with `manual: true` and in
   `top` under the name entered.
+- **Live updates** — the screen checks `GET /api/charity/version` (a cheap stamp:
+  orders with a donation, manual donations, activity updatedAt) every 2 s and
+  reloads `/api/charity` as soon as it changes; a full reload also runs every 10 s
+  for SumUp card payments.
 - **Theme** — `charityTheme`: null (dark) or `"top2000"` (Top 2000 / Christmas).
 - **Role discounts** — `roleDiscountsAt(level, charityActive)`: never while charity
   mode is on (POS and `POST /api/ppp/invoices`), otherwise only at Internal.

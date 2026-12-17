@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { crossed, lastReachedCents, upcoming, type Milestone, type Occurrence } from "@/lib/charity-milestones";
 
 // The live charity borrel screen for a big TV at the bar (styles in ./charity.css).
-// Polls /api/charity every 10 s. The main bar always runs from the last milestone
+// Checks /api/charity/version every 2 s and reloads /api/charity as soon as
+// something changed (and every 10 s anyway, for card payments). The main bar always runs from the last milestone
 // reached to the NEXT action a PilsCie member has to do; the road under it shows
 // every milestone of the night. Reaching one takes over the screen; a new
 // donation runs as a bulletin along the bottom (first name, or "Card" when the
@@ -42,7 +43,8 @@ interface State {
   top?: { name: string; cents: number }[];
 }
 
-const POLL_MS = 10_000;
+const POLL_MS = 10_000; // the full reload (also picks up card payments)
+const VERSION_MS = 2_000; // the cheap "anything new?" check
 const BULLETIN_MS = 5_000;
 const TAKEOVER_MS = 12_000;
 const LIGHTS = 34;
@@ -105,7 +107,29 @@ export default function Screen() {
 
   useEffect(() => {
     let stop = false;
+    let busy = false;
+    let again = false;
+    let version: string | null = null;
+    // One load at a time, in order: a request that comes in while one runs
+    // waits for it and then loads once more.
     async function poll() {
+      if (busy) {
+        again = true;
+        return;
+      }
+      busy = true;
+      try {
+        await load();
+      } catch {
+        // a network hiccup: the next check tries again
+      }
+      busy = false;
+      if (again && !stop) {
+        again = false;
+        poll();
+      }
+    }
+    async function load() {
       const res = await fetch("/api/charity", { cache: "no-store" }).catch(() => null);
       if (stop || !res?.ok) return;
       const d: State = await res.json();
@@ -151,11 +175,29 @@ export default function Screen() {
 
       if (announce.length) pushBulletin(announce.slice(-4)); // a burst shows its latest few
     }
+    // Every 2 s: has anything changed (an order, a donation added by hand)?
+    // Then reload right away instead of waiting for the 10 s poll.
+    async function check() {
+      const res = await fetch("/api/charity/version", { cache: "no-store" }).catch(() => null);
+      if (stop || !res?.ok) return;
+      const { v } = await res.json().catch(() => ({ v: null }));
+      if (typeof v !== "string") return;
+      if (version !== null && v !== version) poll();
+      version = v;
+    }
+    const onVisible = () => {
+      if (document.visibilityState === "visible") poll();
+    };
     poll();
+    check();
     const t = setInterval(poll, POLL_MS);
+    const c = setInterval(check, VERSION_MS);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       stop = true;
       clearInterval(t);
+      clearInterval(c);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [pushBulletin, pushTakeover]);
 

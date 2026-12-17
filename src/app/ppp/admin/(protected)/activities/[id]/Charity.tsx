@@ -433,7 +433,7 @@ export default function Charity({ activityId }: { activityId: string }) {
 }
 
 // Donations entered by hand (cash, a bank transfer, a sponsor): they count in the
-// total and appear on the screen within ~10 s, under the name entered here.
+// total and appear on the screen within ~2 s, under the name entered here.
 interface Manual {
   id: string;
   name: string;
@@ -474,7 +474,7 @@ function ManualDonations({ activityId, onChange }: { activityId: string; onChang
     if (res?.ok) {
       setName("");
       setAmount("");
-      setNote(`Added: ${name.trim()}, ${euro(cents)}. It shows on the screen within 10 seconds.`);
+      setNote(`Added: ${name.trim()}, ${euro(cents)}. It shows on the screen within a few seconds.`);
     } else setNote(d.error ?? "Adding failed, check your connection and try again");
     await Promise.all([refresh(), onChange()]);
     setBusy(false);
